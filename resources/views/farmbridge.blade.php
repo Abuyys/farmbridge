@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FarmBridge — Platform Agribisnis Kolektif & Marketplace Petani</title>
+    <!-- Tailwind CSS CDN & Alpine.js -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col" x-data="{ activeTab: '{{ session('active_tab', 'marketplace') }}', buyModal: false, selectedProduct: null, buyQty: 10, deliveryAddress: 'Jl. Merdeka No. 10, Bandung', contributeModal: false, selectedDemand: null, contributeQty: 50, newListingModal: false, editListingModal: false, selectedListing: null, editCommodityModal: false, selectedCommodity: null, newDemandModal: false }">
+
+    <!-- Top Announcement Bar -->
+    <div class="bg-emerald-950 text-emerald-200 text-xs px-4 py-2 border-b border-emerald-900/50">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center space-x-2">
+                <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span><strong>MySQL XAMPP Live</strong> • Database: <code>farmbridge</code> • Port: 3306</span>
+            </div>
+            <div class="flex items-center space-x-3 text-emerald-300">
+                <span>Versi: Laravel 10 (Tanpa Docker)</span>
+                <span>•</span>
+                <span>SDG 8: Ekonomi Berkelanjutan</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Navigation Bar -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+            
+            <!-- Logo & Brand -->
+            <div class="flex items-center space-x-3">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center font-extrabold text-2xl shadow-md shadow-emerald-200">
+                    🌱
+                </div>
+                <div>
+                    <a href="/" class="text-xl font-extrabold text-slate-900 tracking-tight flex items-center space-x-1">
+                        <span>Farm</span><span class="text-emerald-600">Bridge</span>
+                    </a>
+                    <p class="text-xs text-slate-500 font-medium">Marketplace & Pasokan Kolektif Petani</p>
+                </div>
+            </div>
+
+            <!-- Role Switcher (Simulasi Cepat untuk Pengujian) -->
+            <div class="flex items-center space-x-3">
+                <div class="hidden md:flex flex-col text-right">
+                    <span class="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">Sedang Masuk Sebagai:</span>
+                    <span class="text-xs font-bold text-slate-800">
+                        @if($currentRole === 'farmer')
+                            🌾 {{ $currentUser->name ?? 'Pak Budi' }} (Petani)
+                        @elseif($currentRole === 'buyer')
+                            🏢 {{ $currentUser->name ?? 'Restoran Nusantara' }} (Pembeli)
+                        @elseif($currentRole === 'admin')
+                            🛡️ Administrator
+                        @else
+                            👀 Tamu / Pengunjung
+                        @endif
+                    </span>
+                </div>
+
+                <!-- Dropdown Form Switch Role -->
+                <form action="{{ route('farmbridge.switch-role') }}" method="POST" class="inline-flex">
+                    @csrf
+                    <div class="relative inline-block text-left" x-data="{ open: false }">
+                        <button type="button" @click="open = !open" class="inline-flex items-center space-x-2 px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 shadow-sm transition">
+                            <span>Ganti Akun Demo</span>
+                            <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </button>
+                        <div x-show="open" @click.away="open = false" x-cloak class="origin-top-right absolute right-0 mt-2 w-72 rounded-2xl shadow-2xl bg-white border border-slate-200 p-2 z-50">
+                            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-3 py-1">Pilih Mode Pengujian:</div>
+                            @foreach($demoFarmers as $df)
+                                <button type="submit" name="account" value="farmer:{{ $df->id }}" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium hover:bg-emerald-50 text-slate-800 flex items-center justify-between {{ ($currentRole === 'farmer' && $currentUser && $currentUser->id === $df->id) ? 'bg-emerald-100 font-bold text-emerald-900' : '' }}">
+                                    <span>🌾 Petani: {{ $df->name }}</span>
+                                    @if($currentRole === 'farmer' && $currentUser && $currentUser->id === $df->id)<span class="text-emerald-600 font-bold">✓</span>@endif
+                                </button>
+                            @endforeach
+                            <button type="submit" name="account" value="buyer" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium hover:bg-blue-50 text-slate-800 flex items-center justify-between {{ $currentRole === 'buyer' ? 'bg-blue-100 font-bold text-blue-900' : '' }}">
+                                <span>🏢 Pembeli: Restoran Nusantara</span>
+                                @if($currentRole === 'buyer')<span class="text-blue-600 font-bold">✓</span>@endif
+                            </button>
+                            <button type="submit" name="account" value="admin" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium hover:bg-purple-50 text-slate-800 flex items-center justify-between {{ $currentRole === 'admin' ? 'bg-purple-100 font-bold text-purple-900' : '' }}">
+                                <span>🛡️ Admin: Kelola &amp; Monitoring</span>
+                                @if($currentRole === 'admin')<span class="text-purple-600 font-bold">✓</span>@endif
+                            </button>
+                            <button type="submit" name="account" value="guest" class="w-full text-left px-3 py-2.5 rounded-xl text-xs font-medium hover:bg-slate-100 text-slate-800 flex items-center justify-between {{ $currentRole === 'guest' ? 'bg-slate-200 font-bold' : '' }}">
+                                <span>👀 Mode Tamu (Pengunjung Biasa)</span>
+                                @if($currentRole === 'guest')<span class="text-slate-600 font-bold">✓</span>@endif
+                            </button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Action Button depending on Role -->
+                @if($currentRole === 'farmer')
+                    <button @click="newListingModal = true" class="hidden sm:inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+                        + Jual Hasil Panen
+                    </button>
+                @elseif($currentRole === 'buyer')
+                    <button @click="newDemandModal = true" class="hidden sm:inline-flex items-center px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition">
+                        + Buat Permintaan Pasokan
+                    </button>
+                @endif
+            </div>
+
+        </div>
+    </header>
+
+    <!-- Notification Toasts & SLA Alerts -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 w-full space-y-3">
+        @if(session('success'))
+            <div class="p-4 rounded-2xl bg-emerald-500 text-white shadow-lg flex items-center justify-between" x-data="{ show: true }" x-show="show">
+                <div class="flex items-center space-x-3">
+                    <span class="text-xl">✅</span>
+                    <span class="text-sm font-semibold">{{ session('success') }}</span>
+                </div>
+                <button @click="show = false" class="text-emerald-100 hover:text-white font-bold">&times;</button>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="p-4 rounded-2xl bg-rose-500 text-white shadow-lg flex items-center justify-between" x-data="{ show: true }" x-show="show">
+                <div class="flex items-center space-x-3">
+                    <span class="text-xl">⚠️</span>
+                    <span class="text-sm font-semibold">{{ session('error') }}</span>
+                </div>
+                <button @click="show = false" class="text-rose-100 hover:text-white font-bold">&times;</button>
+            </div>
+        @endif
+
+        @if(isset($newlyAutoCancelled) && count($newlyAutoCancelled) > 0)
+            <div class="p-4 rounded-2xl bg-rose-600 text-white shadow-lg flex items-center justify-between" x-data="{ show: true }" x-show="show">
+                <div class="flex items-center space-x-3">
+                    <span class="text-xl">❌</span>
+                    <div class="text-xs sm:text-sm">
+                        <strong class="block">Pembatalan Otomatis (SLA 14 Hari Terlewati):</strong>
+                        <span>{{ count($newlyAutoCancelled) }} kontribusi kolektif dibatalkan otomatis karena tidak dikirimkan dalam 14 hari. Kuota permintaan telah dikembalikan.</span>
+                    </div>
+                </div>
+                <button @click="show = false" class="text-rose-100 hover:text-white font-bold">&times;</button>
+            </div>
+        @endif
+
+        @if(isset($slaWarningItems) && $slaWarningItems->count() > 0)
+            <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-900 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start space-x-3">
+                    <span class="text-2xl">⏰</span>
+                    <div class="text-xs sm:text-sm">
+                        <strong class="font-extrabold text-amber-950 block">Peringatan Pengiriman SLA (Sudah Melewati 10 Hari!):</strong>
+                        <span>Ada <strong>{{ $slaWarningItems->count() }} pasokan kolektif</strong> yang disetujui lebih dari 10 hari lalu dan belum dikirimkan. Segera ubah status menjadi <strong>Sedang Dikirim</strong> sebelum dibatalkan otomatis pada hari ke-14!</span>
+                    </div>
+                </div>
+                <button @click="activeTab = 'collective'" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 shadow-sm transition">
+                    Lihat Pasokan &rarr;
+                </button>
+            </div>
+        @endif
+    </div>
+
+    <!-- Hero Section -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-4 w-full">
+        <div class="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 rounded-3xl p-8 sm:p-12 text-white shadow-xl relative overflow-hidden">
+            <div class="max-w-2xl relative z-10">
+                <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mb-3">
+                    🌾 Direct Marketplace & Collective Order
+                </div>
+                <h1 class="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight mb-4">
+                    Hubungkan Hasil Panen Petani Langsung dengan Pembeli
+                </h1>
+                <p class="text-slate-300 text-sm sm:text-base leading-relaxed mb-6">
+                    Beli hasil pertanian segar langsung dari petani, atau buat permintaan kuantitas besar yang dipenuhi bersama oleh kelompok tani secara transparan tanpa perantara.
+                </p>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button @click="activeTab = 'marketplace'" :class="activeTab === 'marketplace' ? 'bg-white text-emerald-900 shadow-lg' : 'bg-white/10 text-white hover:bg-white/20'" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition">
+                        {{ $currentRole === 'farmer' ? '🌾 Barang Jualan Saya' : '🛒 Belanja di Marketplace' }}
+                    </button>
+                    <button @click="activeTab = 'collective'" :class="activeTab === 'collective' ? 'bg-white text-emerald-900 shadow-lg' : 'bg-white/10 text-white hover:bg-white/20'" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition">
+                        🤝 Permintaan Kolektif (Urun Pasok)
+                    </button>
+                    <button @click="activeTab = 'prices'" :class="activeTab === 'prices' ? 'bg-white text-emerald-900 shadow-lg' : 'bg-white/10 text-white hover:bg-white/20'" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition">
+                        📊 Harga Acuan PIHPS
+                    </button>
+                </div>
+            </div>
+            <!-- Background Decorative Shape -->
+            <div class="absolute -right-16 -bottom-16 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"></div>
+        </div>
+    </section>
+
+    <!-- Main Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 w-full">
+        <div class="flex items-center justify-between border-b border-slate-200">
+            <nav class="flex space-x-8 overflow-x-auto">
+                <button @click="activeTab = 'marketplace'" :class="activeTab === 'marketplace' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2 whitespace-nowrap">
+                    <span>{{ $currentRole === 'farmer' ? '🌾 Barang Jualan Saya' : '🛒 Marketplace Hasil Panen' }}</span>
+                    <span class="ml-2 py-0.5 px-2 rounded-full text-xs bg-slate-100 text-slate-600 font-mono">{{ $products->count() }}</span>
+                </button>
+                <button @click="activeTab = 'collective'" :class="activeTab === 'collective' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2">
+                    <span>🤝 Collective Order (Partai Besar)</span>
+                    <span class="ml-2 py-0.5 px-2 rounded-full text-xs bg-emerald-100 text-emerald-700 font-mono">{{ $demands->count() }}</span>
+                </button>
+                <button @click="activeTab = 'prices'" :class="activeTab === 'prices' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2">
+                    <span>📊 Referensi Harga Pasar</span>
+                </button>
+                @if($currentUser)
+                    <button @click="activeTab = 'my_activity'" :class="activeTab === 'my_activity' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2 whitespace-nowrap">
+                        <span>{{ $currentRole === 'admin' ? '🛡️ Panel Kelola & Monitoring Admin' : '📋 Riwayat Transaksi Saya' }}</span>
+                    </button>
+                @endif
+            </nav>
+
+            <div class="text-xs text-slate-500 hidden sm:block">
+                Mode: <strong class="text-slate-800">{{ ucfirst($currentRole) }}</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1">
+
+        <!-- ========================================== -->
+        <!-- TAB 1: DIRECT MARKETPLACE                  -->
+        <!-- ========================================== -->
+        <div x-show="activeTab === 'marketplace'" x-transition>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    @if($currentRole === 'farmer')
+                        <h2 class="text-2xl font-black text-slate-900 tracking-tight">Barang yang Saya Jual ({{ $currentUser->name ?? 'Petani' }})</h2>
+                        <p class="text-xs sm:text-sm text-slate-500">Menampilkan khusus produk panen milik Anda sendiri. Akun petani hanya mengelola jualannya dan tidak dapat membeli barang.</p>
+                    @else
+                        <h2 class="text-2xl font-black text-slate-900 tracking-tight">Katalog Hasil Panen Petani</h2>
+                        <p class="text-xs sm:text-sm text-slate-500">Stok riil dipanen langsung dari kebun petani mitra FarmBridge.</p>
+                    @endif
+                </div>
+                @if($currentRole === 'farmer')
+                    <button @click="newListingModal = true" class="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow transition">
+                        <span>+ Tambah Jualan Baru</span>
+                    </button>
+                @endif
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                @forelse($products as $prod)
+                    <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                        <div>
+                            <!-- Header Card / Badge -->
+                            <div class="p-5 pb-3">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800">
+                                        {{ $prod->commodity->name }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">
+                                        {{ $prod->grade ?? 'Grade A' }}
+                                    </span>
+                                </div>
+                                <h3 class="font-bold text-slate-900 text-base leading-snug line-clamp-2">
+                                    {{ $prod->title }}
+                                </h3>
+                                <p class="text-xs text-slate-500 mt-1 line-clamp-2">
+                                    {{ $prod->description }}
+                                </p>
+                            </div>
+
+                            <!-- Petani & Lokasi -->
+                            <div class="px-5 py-2.5 bg-slate-50 border-t border-b border-slate-100 text-xs text-slate-600 flex items-center space-x-2">
+                                <span>🌾</span>
+                                <div class="truncate">
+                                    <span class="font-semibold text-slate-800">{{ $prod->farmer->name ?? 'Petani' }}</span>
+                                    <span class="text-slate-400">• {{ $prod->farmer->farmerProfile->city ?? 'Bandung Barat' }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Footer Card: Harga & Tombol Beli -->
+                        <div class="p-5 pt-4">
+                            <div class="flex items-baseline justify-between mb-3">
+                                <div>
+                                    <span class="text-xs text-slate-400 font-semibold block">Harga per {{ $prod->commodity->unit }}</span>
+                                    <span class="text-xl font-extrabold text-emerald-700">
+                                        Rp {{ number_format($prod->price_per_unit, 0, ',', '.') }}
+                                    </span>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-xs text-slate-400 font-semibold block">Stok Tersedia</span>
+                                    <span class="text-xs font-bold text-slate-800 px-2 py-0.5 rounded bg-slate-100">
+                                        {{ number_format($prod->available_quantity, 0, ',', '.') }} {{ $prod->commodity->unit }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            @if($currentRole === 'farmer')
+                                <div class="space-y-2">
+                                    <div class="w-full py-1.5 px-3 rounded-xl font-bold text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 text-center">
+                                        Status: {{ strtoupper($prod->status) }}
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <button type="button" @click="selectedListing = {{ $prod }}; editListingModal = true" class="py-2 px-3 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition">
+                                            ✏️ Edit
+                                        </button>
+                                        <form action="{{ route('farmbridge.delete-listing') }}" method="POST" onsubmit="return confirm('Yakin ingin menghapus barang jualan ini?')">
+                                            @csrf
+                                            <input type="hidden" name="listing_id" value="{{ $prod->id }}">
+                                            <button type="submit" class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-rose-500 hover:bg-rose-600 text-white shadow-xs transition">
+                                                🗑️ Hapus
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            @elseif($prod->available_quantity > 0)
+                                <button @click="selectedProduct = {{ $prod }}; buyQty = 10; buyModal = true" class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center justify-center space-x-2">
+                                    <span>Beli Sekarang</span>
+                                    <span>&rarr;</span>
+                                </button>
+                            @else
+                                <button disabled class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-slate-200 text-slate-400 cursor-not-allowed">
+                                    Habis Terjual
+                                </button>
+                            @endif
+                        </div>
+                    </div>
+                @empty
+                    <div class="col-span-4 p-12 text-center bg-white rounded-3xl border border-slate-200">
+                        <p class="text-slate-500 font-medium">
+                            {{ $currentRole === 'farmer' ? 'Anda belum memiliki barang jualan yang diterbitkan.' : 'Belum ada listing produk di marketplace saat ini.' }}
+                        </p>
+                    </div>
+                @endforelse
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 2: COLLECTIVE ORDER (URUN PASOK)       -->
+        <!-- ========================================== -->
+        <div x-show="activeTab === 'collective'" x-transition>
+            <!-- Operational Workflow & SLA Banner -->
+            <div class="bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border border-emerald-200/80 rounded-2xl p-4 sm:p-5 mb-6 shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-emerald-900">
+                        <span>⚡</span>
+                        <span>Siklus Pasokan Kolektif & Aturan Batas Waktu (SLA 14 Hari):</span>
+                    </div>
+                    <span class="text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full">
+                        ⚠️ Peringatan Kirim H+10 • ❌ Auto-Batal H+14
+                    </span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-start space-x-2">
+                        <span class="w-5 h-5 rounded-full bg-orange-500 text-white font-extrabold flex items-center justify-center text-[10px] shrink-0 mt-0.5">1</span>
+                        <div>
+                            <strong class="text-slate-900 block font-bold">Ikut Kolektif &rarr; Dikemas</strong>
+                            <p class="text-slate-500 text-[10px] leading-tight">Petani isi jumlah, langsung masuk status Sedang Dikemas (timer SLA 14 hari aktif).</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-start space-x-2">
+                        <span class="w-5 h-5 rounded-full bg-indigo-600 text-white font-extrabold flex items-center justify-center text-[10px] shrink-0 mt-0.5">2</span>
+                        <div>
+                            <strong class="text-slate-900 block font-bold">Petani Kirim Barang</strong>
+                            <p class="text-slate-500 text-[10px] leading-tight">Jika siap berangkat, petani tinggal ubah status ke Sedang Dikirim.</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-start space-x-2">
+                        <span class="w-5 h-5 rounded-full bg-blue-600 text-white font-extrabold flex items-center justify-center text-[10px] shrink-0 mt-0.5">3</span>
+                        <div>
+                            <strong class="text-slate-900 block font-bold">Pembeli Sudah Terima</strong>
+                            <p class="text-slate-500 text-[10px] leading-tight">Barang tiba, pembeli klik tombol Sudah Diterima.</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-start space-x-2">
+                        <span class="w-5 h-5 rounded-full bg-emerald-600 text-white font-extrabold flex items-center justify-center text-[10px] shrink-0 mt-0.5">4</span>
+                        <div>
+                            <strong class="text-slate-900 block font-bold">Selesai &amp; Uang Cair</strong>
+                            <p class="text-slate-500 text-[10px] leading-tight">Status otomatis Selesai &amp; uang langsung masuk ke petani.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-black text-slate-900 tracking-tight">Papan Permintaan Pasokan Kolektif</h2>
+                    <p class="text-xs sm:text-sm text-slate-500">
+                        Pembeli menentukan harga dan kuantitas partai besar. Beberapa petani bergabung memenuhi pesanan.
+                    </p>
+                </div>
+                @if($currentRole === 'buyer')
+                    <button @click="newDemandModal = true" class="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow transition">
+                        <span>+ Buka Permintaan Kolektif</span>
+                    </button>
+                @endif
+            </div>
+
+            <div class="space-y-6">
+                @forelse($demands as $demand)
+                    @php
+                        $percent = $demand->required_quantity > 0 ? min(100, round(($demand->fulfilled_quantity / $demand->required_quantity) * 100)) : 0;
+                        $remaining = max(0, $demand->required_quantity - $demand->fulfilled_quantity);
+                    @endphp
+                    <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition">
+                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                            
+                            <!-- Left Info -->
+                            <div class="flex-1">
+                                <div class="flex flex-wrap items-center gap-2 mb-2">
+                                    <span class="px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-800">
+                                        {{ $demand->commodity->name }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
+                                        Target: {{ $demand->required_grade ?? 'Grade A' }}
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold {{ $demand->status === 'fulfilled' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                                        Status: {{ strtoupper($demand->status) }}
+                                    </span>
+                                </div>
+
+                                <h3 class="text-xl font-black text-slate-900 mb-1">
+                                    Dibutuhkan {{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }} {{ $demand->commodity->name }}
+                                </h3>
+                                <p class="text-xs text-slate-500 flex items-center space-x-2">
+                                    <span>🏢 <strong>{{ $demand->buyer->name ?? 'Pembeli' }}</strong> ({{ $demand->buyer->buyerProfile->business_type ?? 'Usaha Kuliner' }})</span>
+                                    <span>•</span>
+                                    <span>📍 {{ $demand->delivery_location }}</span>
+                                </p>
+
+                                <!-- Progress Bar -->
+                                <div class="mt-4">
+                                    <div class="flex items-center justify-between text-xs mb-1">
+                                        <span class="font-bold text-slate-700">Progres Pemenuhan Kuota: {{ $percent }}%</span>
+                                        <span class="text-slate-500">Terkumpul <strong>{{ number_format($demand->fulfilled_quantity, 0, ',', '.') }}</strong> dari {{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }}</span>
+                                    </div>
+                                    <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                                        <div class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: {{ $percent }}%"></div>
+                                    </div>
+                                </div>
+
+                                <!-- Daftar Pasokan Petani & Aksi Interaktif Sesuai Role -->
+                                @php
+                                    $allItems = $demand->collectiveBatch ? $demand->collectiveBatch->items : collect();
+                                    $visibleItems = ($currentRole === 'farmer' && $currentUser)
+                                        ? $allItems->filter(fn($it) => $it->harvestPlan && $it->harvestPlan->farmer_id === $currentUser->id)
+                                        : $allItems;
+                                @endphp
+                                @if($visibleItems->count() > 0)
+                                    <div class="mt-4 pt-4 border-t border-slate-100">
+                                        <span class="text-xs font-bold text-slate-700 block mb-2.5">
+                                            {{ $currentRole === 'farmer' ? 'Pasokan Saya di Permintaan Ini:' : 'Daftar Pasokan Petani (Langsung Dikemas & SLA 14 Hari):' }}
+                                        </span>
+                                        <div class="space-y-2.5">
+                                            @foreach($visibleItems as $item)
+                                                <div class="p-3.5 rounded-2xl {{ $item->isWarningPeriod() ? 'bg-amber-50/90 border-2 border-amber-400' : ($item->status === 'auto_cancelled' ? 'bg-rose-50/70 border border-rose-200' : 'bg-slate-50 border border-slate-200') }} flex flex-col gap-2.5 text-xs">
+                                                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                                        <div>
+                                                            <div class="flex flex-wrap items-center gap-2">
+                                                                <span class="font-bold text-slate-900">🌾 {{ $item->harvestPlan->farmer->name ?? 'Petani' }}</span>
+                                                                <span class="text-slate-500">• {{ number_format($item->contributed_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }}</span>
+                                                                
+                                                                @if(in_array($item->status, ['accepted', 'packing']))
+                                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-orange-100 text-orange-800 border border-orange-300">
+                                                                        1. SEDANG DIKEMAS (Hari ke-{{ $item->days_passed }}/14)
+                                                                    </span>
+                                                                @elseif($item->status === 'shipped')
+                                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-300">
+                                                                        2. SEDANG DIKIRIM (Menunggu Pembeli Klik Diterima)
+                                                                    </span>
+                                                                @elseif($item->status === 'completed')
+                                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                                                        3. SELESAI (DANA CAIR KE PETANI)
+                                                                    </span>
+                                                                @elseif($item->status === 'auto_cancelled')
+                                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">
+                                                                        ❌ DIBATALKAN OTOMATIS (Lewat 14 Hari)
+                                                                    </span>
+                                                                @endif
+                                                            </div>
+                                                            <p class="text-[11px] text-slate-500 mt-1">
+                                                                Nilai Transaksi: <strong>Rp {{ number_format($item->contributed_quantity * $item->unit_price, 0, ',', '.') }}</strong>
+                                                                @if($item->packed_at)
+                                                                    <span class="text-slate-400">• Dikemas: {{ $item->packed_at->format('d M H:i') }}</span>
+                                                                @endif
+                                                                @if($item->shipped_at)
+                                                                    <span class="text-indigo-600 font-medium">• Dikirim: {{ $item->shipped_at->format('d M H:i') }}</span>
+                                                                @endif
+                                                            </p>
+                                                        </div>
+
+                                                        <!-- Aksi Khusus Sesuai Role -->
+                                                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                                            @if(in_array($item->status, ['accepted', 'packing']) && $currentRole === 'farmer')
+                                                                <form action="{{ route('farmbridge.ship-contribution') }}" method="POST">
+                                                                    @csrf
+                                                                    <input type="hidden" name="item_id" value="{{ $item->id }}">
+                                                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
+                                                                        🚚 Ubah ke Dikirim
+                                                                    </button>
+                                                                </form>
+                                                            @elseif($item->status === 'shipped' && $currentRole === 'buyer')
+                                                                <form action="{{ route('farmbridge.confirm-receipt') }}" method="POST">
+                                                                    @csrf
+                                                                    <input type="hidden" name="item_id" value="{{ $item->id }}">
+                                                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+                                                                        ✓ Sudah Diterima (Cairkan Dana)
+                                                                    </button>
+                                                                </form>
+                                                            @elseif(in_array($item->status, ['accepted', 'packing']) && $currentRole !== 'farmer')
+                                                                <span class="text-[11px] text-orange-700 bg-orange-50 px-2 py-1 rounded border border-orange-200">Sedang dikemas oleh <strong>{{ $item->harvestPlan->farmer->name ?? 'Petani' }}</strong></span>
+                                                            @elseif($item->status === 'shipped' && $currentRole !== 'buyer')
+                                                                <span class="text-[11px] text-indigo-700 bg-indigo-50 px-2 py-1 rounded border border-indigo-200">Ganti ke akun <strong>Pembeli</strong> untuk klik Sudah Diterima &amp; cairkan uang ke petani</span>
+                                                            @elseif($item->status === 'completed')
+                                                                <span class="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-2 py-1 rounded border border-emerald-200">✓ Selesai &bull; Dana Masuk ke Petani Rp {{ number_format($item->accepted_quantity * $item->unit_price, 0, ',', '.') }}</span>
+                                                            @elseif($item->status === 'auto_cancelled')
+                                                                <span class="text-[11px] text-rose-700 font-bold bg-rose-100 px-2 py-1 rounded border border-rose-200">Dibatalkan otomatis (tidak dikirim &gt;14 hari)</span>
+                                                            @endif
+                                                        </div>
+                                                    </div>
+
+                                                    <!-- Peringatan SLA Hari ke-10..13 -->
+                                                    @if($item->isWarningPeriod())
+                                                        <div class="p-2.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-950 text-[11px] flex items-center justify-between gap-2">
+                                                            <span>⚠️ <strong>PERINGATAN H+{{ $item->days_passed }}:</strong> Pasokan belum dikirimkan! Harap segera ubah ke <strong>Sedang Dikirim</strong> dalam {{ 14 - $item->days_passed }} hari lagi sebelum otomatis dibatalkan di H+14.</span>
+                                                        </div>
+                                                    @endif
+
+                                                    <!-- Panel Uji Simulasi Waktu SLA (khusus item accepted / packing) -->
+                                                    @if(in_array($item->status, ['accepted', 'packing']))
+                                                        <div class="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                                                            <span>⏱️ Uji Simulasi Timer SLA (Status saat ini: <strong>Hari ke-{{ $item->days_passed }}</strong> sejak disetujui):</span>
+                                                            <div class="flex items-center gap-1.5">
+                                                                <form action="{{ route('farmbridge.simulate-sla') }}" method="POST" class="inline">
+                                                                    @csrf
+                                                                    <input type="hidden" name="item_id" value="{{ $item->id }}">
+                                                                    <input type="hidden" name="days" value="11">
+                                                                    <button type="submit" class="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold border border-amber-300 transition">
+                                                                        Simulasi H+11 (Peringatan)
+                                                                    </button>
+                                                                </form>
+                                                                <form action="{{ route('farmbridge.simulate-sla') }}" method="POST" class="inline">
+                                                                    @csrf
+                                                                    <input type="hidden" name="item_id" value="{{ $item->id }}">
+                                                                    <input type="hidden" name="days" value="14">
+                                                                    <button type="submit" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 font-bold border border-rose-300 transition">
+                                                                        Simulasi H+14 (Auto-Batal)
+                                                                    </button>
+                                                                </form>
+                                                            </div>
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
+
+                            <!-- Right CTA & Price Box -->
+                            <div class="lg:w-72 bg-slate-50 rounded-2xl p-5 border border-slate-200 flex flex-col justify-between">
+                                <div>
+                                    <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider block">Harga Beli Pasokan</span>
+                                    <span class="text-2xl font-black text-emerald-700">
+                                        Rp {{ number_format($demand->buyer_price, 0, ',', '.') }}
+                                    </span>
+                                    <span class="text-xs text-slate-500">/ {{ $demand->commodity->unit }}</span>
+
+                                    <div class="mt-3 text-xs text-slate-600 space-y-1">
+                                        <div class="flex justify-between">
+                                            <span>Sisa Kebutuhan:</span>
+                                            <strong class="text-rose-600">{{ number_format($remaining, 0, ',', '.') }} {{ $demand->commodity->unit }}</strong>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span>Batas Waktu:</span>
+                                            <strong class="text-slate-800">{{ \Carbon\Carbon::parse($demand->needed_date)->format('d M Y') }}</strong>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-4 pt-3 border-t border-slate-200">
+                                    @if($remaining <= 0)
+                                        <button disabled class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-slate-200 text-slate-500 cursor-not-allowed">
+                                            ✅ Kuota Terpenuhi
+                                        </button>
+                                    @elseif($currentRole === 'farmer')
+                                        <button @click="selectedDemand = {{ $demand }}; contributeQty = Math.min(100, {{ $remaining }}); contributeModal = true" class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                                            🌾 Ikut Pasok Hasil Panen
+                                        </button>
+                                    @else
+                                        <div class="text-[11px] text-center text-slate-500 bg-white border border-slate-200 rounded-xl p-2.5">
+                                            Ganti ke akun <strong>Petani</strong> di kanan atas untuk mengajukan pasokan panen.
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                @empty
+                    <div class="p-12 text-center bg-white rounded-3xl border border-slate-200">
+                        <p class="text-slate-500 font-medium">Belum ada permintaan collective order yang terdaftar.</p>
+                    </div>
+                @endforelse
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 3: HARGA ACUAN PASAR                   -->
+        <!-- ========================================== -->
+        <div x-show="activeTab === 'prices'" x-transition>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-black text-slate-900 tracking-tight">Referensi Harga Pasar Pangan (PIHPS)</h2>
+                    <p class="text-xs sm:text-sm text-slate-500">
+                        Standar harga acuan pasar induk untuk menjaga transparansi tawar-menawar antara petani dan pembeli.
+                    </p>
+                </div>
+            </div>
+
+            @if($currentRole === 'admin')
+                <div class="bg-purple-50 border border-purple-200 rounded-3xl p-5 mb-6">
+                    <h3 class="text-sm font-bold text-purple-950 mb-3">🛡️ Admin: Catat Referensi Harga Pasar Terbaru</h3>
+                    <form action="{{ route('farmbridge.admin.prices.store') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                        @csrf
+                        <input type="hidden" name="_tab" value="prices">
+                        <div>
+                            <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Komoditas</label>
+                            <select name="commodity_id" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                                @foreach($allCommodities as $c)
+                                    <option value="{{ $c->id }}">{{ $c->name }} ({{ $c->unit }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Harga (Rp)</label>
+                            <input type="number" name="price" placeholder="36000" min="100" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Lokasi Pasar</label>
+                            <input type="text" name="market_location" value="Pasar Induk Caringin Bandung" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Sumber Data</label>
+                            <input type="text" name="source" value="PIHPS / Admin FarmBridge" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                        </div>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition">
+                            + Simpan Harga
+                        </button>
+                    </form>
+                </div>
+            @endif
+
+            <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm text-slate-600">
+                        <thead class="bg-slate-50 text-slate-800 font-bold border-b border-slate-200 text-xs uppercase tracking-wider">
+                            <tr>
+                                <th class="p-4 px-6">Nama Komoditas</th>
+                                <th class="p-4 px-6">Satuan</th>
+                                <th class="p-4 px-6">Harga Acuan Pasar</th>
+                                <th class="p-4 px-6">Lokasi Pasar</th>
+                                <th class="p-4 px-6">Sumber Data</th>
+                                <th class="p-4 px-6">Tanggal Dicatat</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach($priceReferences as $ref)
+                                <tr class="hover:bg-slate-50/80 transition">
+                                    <td class="p-4 px-6 font-bold text-slate-900">{{ $ref->commodity->name }}</td>
+                                    <td class="p-4 px-6">{{ $ref->commodity->unit }}</td>
+                                    <td class="p-4 px-6 font-extrabold text-emerald-700">Rp {{ number_format($ref->price, 0, ',', '.') }}</td>
+                                    <td class="p-4 px-6 text-slate-500">{{ $ref->market_location }}</td>
+                                    <td class="p-4 px-6 text-xs text-slate-400">{{ $ref->source }}</td>
+                                    <td class="p-4 px-6 text-xs font-mono text-slate-500">{{ $ref->recorded_at }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 4: RIWAYAT TRANSAKSI SAYA              -->
+        <!-- ========================================== -->
+        @if($currentUser)
+            <div x-show="activeTab === 'my_activity'" x-transition>
+                <div class="mb-6">
+                    <h2 class="text-2xl font-black text-slate-900 tracking-tight">Riwayat Aktivitas & Transaksi Saya</h2>
+                    <p class="text-xs sm:text-sm text-slate-500">
+                        Catatan transaksi yang tersimpan di database MySQL untuk akun <strong>{{ $currentUser->name }}</strong>.
+                    </p>
+                </div>
+
+                @if($currentRole === 'buyer')
+                    <div class="space-y-6">
+                        <!-- Kartu 1: Permintaan Kolektif Pembeli & Konfirmasi Penerimaan Barang -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <h3 class="text-base font-bold text-slate-900 mb-1">Permintaan Kolektif & Konfirmasi Barang Diterima</h3>
+                            <p class="text-xs text-slate-500 mb-4">Klik <strong>Sudah Diterima</strong> pada pasokan yang berstatus <em>Sedang Dikirim</em> agar status selesai dan dana otomatis masuk ke petani.</p>
+                            @if($myDemands->count() > 0)
+                                <div class="space-y-4">
+                                    @foreach($myDemands as $md)
+                                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                                <h4 class="text-sm font-bold text-slate-900">{{ $md->commodity->name }} ({{ number_format($md->fulfilled_quantity, 0, ',', '.') }} / {{ number_format($md->required_quantity, 0, ',', '.') }} {{ $md->commodity->unit }})</h4>
+                                                <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-100 text-blue-800">{{ strtoupper($md->status) }}</span>
+                                            </div>
+                                            @if($md->collectiveBatch && $md->collectiveBatch->items->count() > 0)
+                                                <div class="space-y-2 mt-2">
+                                                    @foreach($md->collectiveBatch->items as $it)
+                                                        <div class="p-3 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                                            <div>
+                                                                <span class="font-bold text-slate-800">🌾 {{ $it->harvestPlan->farmer->name ?? 'Petani' }}</span>
+                                                                <span class="text-slate-500">• {{ number_format($it->contributed_quantity, 0, ',', '.') }} {{ $md->commodity->unit }} • Rp {{ number_format($it->contributed_quantity * $it->unit_price, 0, ',', '.') }}</span>
+                                                                <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{{ strtoupper($it->status) }}</span>
+                                                            </div>
+                                                            <div>
+                                                                @if($it->status === 'shipped')
+                                                                    <form action="{{ route('farmbridge.confirm-receipt') }}" method="POST">
+                                                                        @csrf
+                                                                        <input type="hidden" name="item_id" value="{{ $it->id }}">
+                                                                        <input type="hidden" name="_tab" value="my_activity">
+                                                                        <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700">✓ Sudah Diterima (Cairkan Dana)</button>
+                                                                    </form>
+                                                                @elseif($it->status === 'completed')
+                                                                    <span class="text-emerald-700 font-bold text-[11px]">✓ Selesai &bull; Dana Cair</span>
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            @endif
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-4 text-center">Belum ada permintaan kolektif yang dibuat.</p>
+                            @endif
+                        </div>
+
+                        <!-- Kartu 2: Daftar Pembelian Langsung (Direct Orders) -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <h3 class="text-base font-bold text-slate-900 mb-4">Daftar Pembelian Langsung (Direct Orders)</h3>
+                            @if($myOrders->count() > 0)
+                                <div class="divide-y divide-slate-100">
+                                    @foreach($myOrders as $ord)
+                                        <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                            <div>
+                                                <div class="flex items-center space-x-2">
+                                                    <span class="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">{{ $ord->order_code }}</span>
+                                                    <span class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{{ strtoupper($ord->status) }}</span>
+                                                </div>
+                                                <div class="text-xs text-slate-500 mt-1">
+                                                    Alamat Pengiriman: {{ $ord->delivery_address }}
+                                                </div>
+                                                <div class="text-xs font-medium text-slate-800 mt-1">
+                                                    @foreach($ord->items as $it)
+                                                        <span>{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} x {{ $it->productListing->title ?? 'Produk' }}</span>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+                                            <div class="text-right">
+                                                <span class="text-xs text-slate-400 block">Total Transaksi</span>
+                                                <span class="text-base font-extrabold text-slate-900">Rp {{ number_format($ord->total_amount, 0, ',', '.') }}</span>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-4 text-center">Belum ada riwayat pesanan yang dibuat.</p>
+                            @endif
+                        </div>
+                    </div>
+                @elseif($currentRole === 'farmer')
+                    <div class="space-y-6">
+                        <!-- Kartu 1: Status Pasokan Petani (Packing, Shipped, Completed, Auto-Cancelled) -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <h3 class="text-base font-bold text-slate-900 mb-2">Riwayat &amp; Kontrol Pengiriman Collective Order Saya</h3>
+                            <p class="text-xs text-slate-500 mb-4">Saat ikut kolektif, pasokan langsung berstatus <strong>Sedang Dikemas</strong>. Ubah menjadi <strong>Sedang Dikirim</strong> sebelum hari ke-14 agar tidak dibatalkan otomatis.</p>
+                            @if($myContributions->count() > 0)
+                                <div class="divide-y divide-slate-100">
+                                    @foreach($myContributions as $c)
+                                        <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <h4 class="text-sm font-bold text-slate-900">
+                                                        {{ $c->contributed_quantity }} {{ $c->collectiveBatch->buyerDemand->commodity->unit ?? 'kg' }} {{ $c->collectiveBatch->buyerDemand->commodity->name ?? 'Komoditas' }}
+                                                    </h4>
+                                                    @if(in_array($c->status, ['accepted', 'packing']))
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800 border border-orange-300">
+                                                            Tahap 1: Sedang Dikemas (Hari ke-{{ $c->days_passed }}/14)
+                                                        </span>
+                                                    @elseif($c->status === 'shipped')
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">
+                                                            Tahap 2: Sedang Dikirim (Menunggu Pembeli Klik Diterima)
+                                                        </span>
+                                                    @elseif($c->status === 'completed')
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                                            Tahap 3 &amp; 4: Selesai (Dana Cair)
+                                                        </span>
+                                                    @elseif($c->status === 'auto_cancelled')
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                                            ❌ Dibatalkan Otomatis (&gt;14 Hari)
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                <p class="text-xs text-slate-500 mt-1">Batch Code: {{ $c->collectiveBatch->batch_code ?? '-' }} • Harga: Rp {{ number_format($c->unit_price, 0, ',', '.') }}/{{ $c->collectiveBatch->buyerDemand->commodity->unit ?? 'kg' }}</p>
+
+                                                @if($c->isWarningPeriod())
+                                                    <p class="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-xl px-3 py-1.5 mt-2 inline-block">
+                                                        ⚠️ Peringatan H+{{ $c->days_passed }}: Segera kirimkan sebelum otomatis dibatalkan pada H+14!
+                                                    </p>
+                                                @endif
+                                            </div>
+                                            <div class="flex flex-col sm:items-end gap-2">
+                                                <div class="sm:text-right">
+                                                    <span class="text-xs text-slate-400 block">Total Hak Pembayaran</span>
+                                                    <span class="text-base font-extrabold {{ $c->status === 'auto_cancelled' ? 'text-slate-400 line-through' : 'text-emerald-700' }}">Rp {{ number_format($c->contributed_quantity * $c->unit_price, 0, ',', '.') }}</span>
+                                                </div>
+                                                <div class="flex items-center gap-2">
+                                                    @if(in_array($c->status, ['accepted', 'packing']))
+                                                        <form action="{{ route('farmbridge.ship-contribution') }}" method="POST">
+                                                            @csrf
+                                                            <input type="hidden" name="item_id" value="{{ $c->id }}">
+                                                            <input type="hidden" name="_tab" value="my_activity">
+                                                            <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
+                                                                🚚 Ubah ke Dikirim
+                                                            </button>
+                                                        </form>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-4 text-center">Belum ada kontribusi pasokan yang diajukan.</p>
+                            @endif
+                        </div>
+
+                        <!-- Kartu 2: Saldo & Pencairan Dana Masuk (Farmer Payouts) -->
+                        <div class="bg-gradient-to-br from-emerald-900 to-teal-950 text-white rounded-3xl p-6 sm:p-8 shadow-md">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-6 border-b border-emerald-800/80">
+                                <div>
+                                    <span class="text-xs font-bold text-emerald-300 uppercase tracking-wider block">Total Pendapatan Petani (Sudah Cair)</span>
+                                    <h4 class="text-3xl font-black text-white mt-1">
+                                        Rp {{ number_format($myPayouts->sum('net_amount'), 0, ',', '.') }}
+                                    </h4>
+                                    <p class="text-xs text-emerald-200/80 mt-1">Dana otomatis masuk ke rekening petani setelah Pembeli mengonfirmasi barang sudah diterima.</p>
+                                </div>
+                                <div class="px-4 py-2 rounded-xl bg-emerald-800/60 border border-emerald-700 text-xs font-bold text-emerald-200">
+                                    {{ $myPayouts->count() }} Transaksi Dicairkan
+                                </div>
+                            </div>
+
+                            <div class="space-y-3">
+                                <h5 class="text-xs font-bold uppercase tracking-wider text-emerald-300">Rincian Pencairan Dana (Tabel `farmer_payouts`):</h5>
+                                @forelse($myPayouts as $payout)
+                                    <div class="p-3.5 rounded-2xl bg-white/10 backdrop-blur border border-white/15 flex items-center justify-between text-xs">
+                                        <div>
+                                            <span class="font-bold text-white block">Pencairan Pasokan Kolektif</span>
+                                            <span class="text-emerald-300 text-[11px]">Dicairkan pada: {{ \Carbon\Carbon::parse($payout->paid_at)->format('d M Y, H:i') }}</span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="text-sm font-black text-emerald-300">+ Rp {{ number_format($payout->net_amount, 0, ',', '.') }}</span>
+                                            <span class="text-[10px] block text-emerald-400 font-bold uppercase">STATUS: {{ strtoupper($payout->status) }}</span>
+                                        </div>
+                                    </div>
+                                @empty
+                                    <p class="text-xs text-emerald-300/70 py-2">Belum ada pencairan dana yang selesai.</p>
+                                @endforelse
+                            </div>
+                        </div>
+                    </div>
+                @elseif($currentRole === 'admin')
+                    <div class="space-y-8">
+                        <!-- Statistik Ringkas Platform -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <span class="text-xs text-slate-400 font-bold uppercase">Total Pengguna</span>
+                                <p class="text-2xl font-black text-slate-900 mt-1">{{ $adminStats['total_users'] ?? 0 }}</p>
+                                <span class="text-[11px] text-slate-500">{{ $adminStats['total_farmers'] ?? 0 }} Petani • {{ $adminStats['total_buyers'] ?? 0 }} Pembeli</span>
+                            </div>
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <span class="text-xs text-slate-400 font-bold uppercase">Komoditas &amp; Listing</span>
+                                <p class="text-2xl font-black text-slate-900 mt-1">{{ $adminStats['total_commodities'] ?? 0 }} / {{ $adminStats['total_listings'] ?? 0 }}</p>
+                                <span class="text-[11px] text-slate-500">{{ $adminStats['total_demands'] ?? 0 }} Permintaan Kolektif</span>
+                            </div>
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <span class="text-xs text-slate-400 font-bold uppercase">Order Marketplace</span>
+                                <p class="text-2xl font-black text-emerald-700 mt-1">Rp {{ number_format($adminStats['total_orders_value'] ?? 0, 0, ',', '.') }}</p>
+                                <span class="text-[11px] text-slate-500">{{ $adminStats['total_orders'] ?? 0 }} Transaksi Order</span>
+                            </div>
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <span class="text-xs text-slate-400 font-bold uppercase">Total Dana Cair ke Petani</span>
+                                <p class="text-2xl font-black text-emerald-700 mt-1">Rp {{ number_format($adminStats['total_payouts_value'] ?? 0, 0, ',', '.') }}</p>
+                                <span class="text-[11px] text-slate-500">{{ $adminStats['total_payouts_count'] ?? 0 }} Payout Lunas</span>
+                            </div>
+                        </div>
+
+                        <!-- Kelola Komoditas (CRUD Admin) -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-900">Kelola Data Komoditas Pertanian</h3>
+                                    <p class="text-xs text-slate-500">Tambah, ubah, atau aktifkan/nonaktifkan komoditas yang dipakai di Marketplace &amp; Collective Order.</p>
+                                </div>
+                            </div>
+
+                            <!-- Form Tambah Komoditas Baru -->
+                            <form action="{{ route('farmbridge.admin.commodities.store') }}" method="POST" class="p-4 rounded-2xl bg-purple-50/70 border border-purple-200 mb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                                @csrf
+                                <input type="hidden" name="_tab" value="my_activity">
+                                <div>
+                                    <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Nama Komoditas</label>
+                                    <input type="text" name="name" placeholder="Contoh: Wortel Brastagi" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Satuan</label>
+                                    <input type="text" name="unit" value="kg" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Harga Acuan Awal (Rp)</label>
+                                    <input type="number" name="initial_price" placeholder="14000" min="100" class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900">
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-purple-900 uppercase mb-1">Deskripsi Singkat</label>
+                                    <input type="text" name="description" placeholder="Keterangan mutu komoditas..." class="w-full px-3 py-2 rounded-xl border border-purple-300 bg-white text-xs text-slate-900">
+                                </div>
+                                <button type="submit" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-sm transition">
+                                    + Tambah Komoditas
+                                </button>
+                            </form>
+
+                            <!-- Daftar Komoditas -->
+                            <div class="divide-y divide-slate-100 text-xs">
+                                @foreach($allCommodities as $comm)
+                                    <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <div>
+                                            <div class="flex items-center space-x-2">
+                                                <strong class="text-sm text-slate-900">{{ $comm->name }}</strong>
+                                                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono">{{ $comm->unit }}</span>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $comm->is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600' }}">
+                                                    {{ $comm->is_active ? 'AKTIF' : 'NONAKTIF' }}
+                                                </span>
+                                            </div>
+                                            <p class="text-slate-500 mt-0.5">{{ $comm->description ?? '-' }} • ({{ $comm->product_listings_count }} listing, {{ $comm->buyer_demands_count }} kolektif)</p>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            <button type="button" @click="selectedCommodity = {{ $comm }}; editCommodityModal = true" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs">
+                                                ✏️ Ubah
+                                            </button>
+                                            <form action="{{ route('farmbridge.admin.commodities.toggle') }}" method="POST">
+                                                @csrf
+                                                <input type="hidden" name="_tab" value="my_activity">
+                                                <input type="hidden" name="commodity_id" value="{{ $comm->id }}">
+                                                <button type="submit" class="px-3 py-1.5 rounded-xl font-bold text-xs {{ $comm->is_active ? 'bg-slate-200 hover:bg-slate-300 text-slate-800' : 'bg-emerald-600 hover:bg-emerald-700 text-white' }}">
+                                                    {{ $comm->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+
+                        <!-- Monitoring Aktivitas Platform -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <!-- Monitoring Pasokan Kolektif -->
+                            <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                                <h3 class="text-base font-bold text-slate-900 mb-3">Monitoring Aktivitas Collective Order</h3>
+                                @if(!empty($adminStats['all_contributions']) && $adminStats['all_contributions']->count() > 0)
+                                    <div class="divide-y divide-slate-100 text-xs">
+                                        @foreach($adminStats['all_contributions'] as $ct)
+                                            <div class="py-3 flex items-center justify-between gap-2">
+                                                <div>
+                                                    <strong class="text-slate-900">🌾 {{ $ct->harvestPlan->farmer->name ?? 'Petani' }}</strong>
+                                                    <span class="text-slate-500">• {{ number_format($ct->contributed_quantity, 0, ',', '.') }} {{ $ct->collectiveBatch->buyerDemand->commodity->unit ?? 'kg' }} {{ $ct->collectiveBatch->buyerDemand->commodity->name ?? '' }}</span>
+                                                    <p class="text-[11px] text-slate-400">Nilai: Rp {{ number_format($ct->contributed_quantity * $ct->unit_price, 0, ',', '.') }}</p>
+                                                </div>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">{{ strtoupper($ct->status) }}</span>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <p class="text-xs text-slate-400 py-4 text-center">Belum ada aktivitas pasokan kolektif.</p>
+                                @endif
+                            </div>
+
+                            <!-- Monitoring Pencairan Dana & Pengguna -->
+                            <div class="space-y-6">
+                                <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                                    <h3 class="text-base font-bold text-slate-900 mb-2">Monitoring Pencairan Dana (`farmer_payouts`)</h3>
+                                    <p class="text-xs text-slate-500 mb-3">Dana otomatis cair ketika Pembeli klik <em>Sudah Diterima</em>.</p>
+                                    @if(!empty($adminStats['recent_payouts']) && $adminStats['recent_payouts']->count() > 0)
+                                        <div class="divide-y divide-slate-100 text-xs">
+                                            @foreach($adminStats['recent_payouts'] as $p)
+                                                <div class="py-2.5 flex items-center justify-between">
+                                                    <div>
+                                                        <strong class="text-slate-900">🌾 {{ $p->farmer->name ?? 'Petani' }}</strong>
+                                                        <span class="text-slate-500 ml-1">{{ $p->collectiveBatchItem->collectiveBatch->buyerDemand->commodity->name ?? 'Pasokan' }}</span>
+                                                    </div>
+                                                    <div class="text-right">
+                                                        <strong class="text-emerald-700">Rp {{ number_format($p->net_amount, 0, ',', '.') }}</strong>
+                                                        <span class="ml-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">{{ strtoupper($p->status) }}</span>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <p class="text-xs text-slate-400 py-4 text-center">Belum ada data pencairan dana.</p>
+                                    @endif
+                                </div>
+
+                                <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                                    <h3 class="text-base font-bold text-slate-900 mb-3">Daftar Pengguna Terdaftar</h3>
+                                    @if(!empty($adminStats['all_users']))
+                                        <div class="divide-y divide-slate-100 text-xs">
+                                            @foreach($adminStats['all_users'] as $u)
+                                                <div class="py-2 flex items-center justify-between">
+                                                    <div>
+                                                        <strong class="text-slate-900">{{ $u->name }}</strong>
+                                                        <span class="text-slate-400 ml-1">({{ $u->email }})</span>
+                                                    </div>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ $u->role === 'farmer' ? 'bg-emerald-100 text-emerald-800' : ($u->role === 'buyer' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800') }}">
+                                                        {{ $u->role }}
+                                                    </span>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                @endif
+            </div>
+        @endif
+
+    </main>
+
+    <!-- ========================================== -->
+    <!-- MODAL 1: FORM BELI PRODUK MARKETPLACE       -->
+    <!-- ========================================== -->
+    <div x-show="buyModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="buyModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                
+                <h3 class="text-lg font-black text-slate-900 mb-1" id="modal-title">Beli Hasil Panen Langsung</h3>
+                <p class="text-xs text-slate-500 mb-4">Pesanan langsung akan mengurangi stok listing dan mencatat transaksi ke tabel `orders`.</p>
+
+                <template x-if="selectedProduct">
+                    <form action="{{ route('farmbridge.buy') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="product_id" :value="selectedProduct.id">
+
+                        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 mb-4">
+                            <h4 class="font-bold text-slate-900 text-sm" x-text="selectedProduct.title"></h4>
+                            <div class="flex justify-between items-center text-xs text-slate-600 mt-2">
+                                <span>Harga per satuan:</span>
+                                <strong class="text-emerald-700" x-text="'Rp ' + Number(selectedProduct.price_per_unit).toLocaleString('id-ID') + ' / ' + selectedProduct.commodity.unit"></strong>
+                            </div>
+                            <div class="flex justify-between items-center text-xs text-slate-600 mt-1">
+                                <span>Sisa stok tersedia:</span>
+                                <span class="font-bold text-slate-800" x-text="selectedProduct.available_quantity + ' ' + selectedProduct.commodity.unit"></span>
+                            </div>
+                        </div>
+
+                        <!-- Jumlah Beli -->
+                        <div class="mb-4">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Jumlah Beli (<span x-text="selectedProduct.commodity.unit"></span>)</label>
+                            <input type="number" name="quantity" x-model="buyQty" min="1" :max="selectedProduct.available_quantity" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                        </div>
+
+                        <!-- Alamat Pengiriman -->
+                        <div class="mb-4">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Alamat Tujuan Pengiriman</label>
+                            <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required></textarea>
+                        </div>
+
+                        <!-- Total Bayar -->
+                        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center mb-6">
+                            <span class="text-xs font-bold text-emerald-900">Total Pembayaran:</span>
+                            <span class="text-base font-extrabold text-emerald-800" x-text="'Rp ' + (buyQty * selectedProduct.price_per_unit).toLocaleString('id-ID')"></span>
+                        </div>
+
+                        <div class="flex items-center justify-end space-x-3">
+                            <button type="button" @click="buyModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">
+                                Batal
+                            </button>
+                            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+                                Konfirmasi & Bayar
+                            </button>
+                        </div>
+                    </form>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 2: FORM PASOK COLLECTIVE ORDER       -->
+    <!-- ========================================== -->
+    <div x-show="contributeModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="contributeModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                
+                <h3 class="text-lg font-black text-slate-900 mb-1">Ikut Pasok Kolektif (Langsung Sedang Dikemas)</h3>
+                <p class="text-xs text-slate-500 mb-4">Kuantitas Anda akan <strong>langsung masuk status Sedang Dikemas</strong> dan menambah kuota permintaan pembeli. Ubah status ke <em>Dikirim</em> sebelum H+14 agar tidak otomatis dibatalkan.</p>
+
+                <template x-if="selectedDemand">
+                    <form action="{{ route('farmbridge.contribute') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="demand_id" :value="selectedDemand.id">
+
+                        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 mb-4">
+                            <span class="text-xs text-slate-500">Komoditas Dibutuhkan:</span>
+                            <h4 class="font-bold text-slate-900 text-sm" x-text="selectedDemand.commodity.name"></h4>
+                            <div class="flex justify-between items-center text-xs text-slate-600 mt-2">
+                                <span>Harga ditawarkan pembeli:</span>
+                                <strong class="text-emerald-700" x-text="'Rp ' + Number(selectedDemand.buyer_price).toLocaleString('id-ID') + ' / ' + selectedDemand.commodity.unit"></strong>
+                            </div>
+                            <div class="flex justify-between items-center text-xs text-slate-600 mt-1">
+                                <span>Sisa kebutuhan kuota:</span>
+                                <span class="font-bold text-rose-600" x-text="(selectedDemand.required_quantity - selectedDemand.fulfilled_quantity) + ' ' + selectedDemand.commodity.unit"></span>
+                            </div>
+                        </div>
+
+                        <!-- Kuantitas Pasokan -->
+                        <div class="mb-4">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                                Kuantitas Hasil Panen yang Disanggupi (<span x-text="selectedDemand.commodity.unit"></span>)
+                            </label>
+                            <input type="number" name="contributed_quantity" x-model="contributeQty" min="1" :max="selectedDemand.required_quantity - selectedDemand.fulfilled_quantity" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                        </div>
+
+                        <!-- Hak Pembayaran Petani -->
+                        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex justify-between items-center mb-6">
+                            <span class="text-xs font-bold text-emerald-900">Hak Pendapatan Petani:</span>
+                            <span class="text-base font-extrabold text-emerald-800" x-text="'Rp ' + (contributeQty * selectedDemand.buyer_price).toLocaleString('id-ID')"></span>
+                        </div>
+
+                        <div class="flex items-center justify-end space-x-3">
+                            <button type="button" @click="contributeModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">
+                                Batal
+                            </button>
+                            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+                                Ikut Kolektif (Masuk Dikemas)
+                            </button>
+                        </div>
+                    </form>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 3: PETANI BUAT LISTING BARU         -->
+    <!-- ========================================== -->
+    <div x-show="newListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="newListingModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                
+                <h3 class="text-lg font-black text-slate-900 mb-1">Pasang Jualan Hasil Panen Baru</h3>
+                <p class="text-xs text-slate-500 mb-4">Tawarkan panenmu langsung ke pembeli di marketplace.</p>
+
+                <form action="{{ route('farmbridge.create-listing') }}" method="POST">
+                    @csrf
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Pilih Komoditas</label>
+                            <select name="commodity_id" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                                @foreach($commodities as $c)
+                                    <option value="{{ $c->id }}">{{ $c->name }} ({{ $c->unit }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Judul Penawaran</label>
+                            <input type="text" name="title" placeholder="Contoh: Cabai Merah Keriting Petik Pagi" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Harga per Unit (Rp)</label>
+                                <input type="number" name="price_per_unit" placeholder="30000" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Jumlah Stok Awal</label>
+                                <input type="number" name="initial_quantity" placeholder="200" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Kualitas / Grade</label>
+                            <input type="text" name="grade" value="Grade A" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Deskripsi Singkat</label>
+                            <textarea name="description" rows="2" placeholder="Kondisi panen, lokasi kebun, perlakuan pascapanen..." class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 flex items-center justify-end space-x-3">
+                        <button type="button" @click="newListingModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+                            Terbitkan ke Marketplace
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 4: PEMBELI BUAT PERMINTAAN KOLEKTIF  -->
+    <!-- ========================================== -->
+    <div x-show="newDemandModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="newDemandModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                
+                <h3 class="text-lg font-black text-slate-900 mb-1">Buka Permintaan Pasokan Kolektif</h3>
+                <p class="text-xs text-slate-500 mb-4">Tentukan kuantitas besar dan harga yang Anda sanggupi untuk dipasok bersama oleh petani mitra.</p>
+
+                <form action="{{ route('farmbridge.create-demand') }}" method="POST">
+                    @csrf
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Pilih Komoditas</label>
+                            <select name="commodity_id" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none" required>
+                                @foreach($commodities as $c)
+                                    <option value="{{ $c->id }}">{{ $c->name }} ({{ $c->unit }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Total Kebutuhan</label>
+                                <input type="number" name="required_quantity" placeholder="1000" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Harga Beli per Satuan (Rp)</label>
+                                <input type="number" name="buyer_price" placeholder="35000" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none" required>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Target Tanggal Butuh</label>
+                                <input type="date" name="needed_date" value="{{ now()->addDays(7)->toDateString() }}" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Standar Grade</label>
+                                <input type="text" name="required_grade" value="Grade A Super" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Alamat Penerimaan Pasokan</label>
+                            <textarea name="delivery_location" rows="2" placeholder="Gudang/Dapur restoran Anda..." class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none" required>Gudang Sentral PT Nusantara Rasa, Bandung</textarea>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 flex items-center justify-end space-x-3">
+                        <button type="button" @click="newDemandModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition">
+                            Pasang Permintaan Kolektif
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 5: PETANI EDIT BARANG JUALAN         -->
+    <!-- ========================================== -->
+    <div x-show="editListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="editListingModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                <h3 class="text-lg font-black text-slate-900 mb-1">Edit Barang Jualan Saya</h3>
+                <p class="text-xs text-slate-500 mb-4">Perbarui harga, stok, deskripsi, atau status ketersediaan barang Anda.</p>
+
+                <template x-if="selectedListing">
+                    <form action="{{ route('farmbridge.update-listing') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="listing_id" :value="selectedListing.id">
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Komoditas</label>
+                                <select name="commodity_id" :value="selectedListing.commodity_id" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900" required>
+                                    @foreach($commodities as $c)
+                                        <option value="{{ $c->id }}">{{ $c->name }} ({{ $c->unit }})</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Judul Penawaran</label>
+                                <input type="text" name="title" :value="selectedListing.title" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Harga per Unit (Rp)</label>
+                                    <input type="number" name="price_per_unit" :value="selectedListing.price_per_unit" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Stok Tersedia</label>
+                                    <input type="number" name="available_quantity" :value="selectedListing.available_quantity" min="0" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Kualitas / Grade</label>
+                                    <input type="text" name="grade" :value="selectedListing.grade" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Status</label>
+                                    <select name="status" :value="selectedListing.status" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                        <option value="active">ACTIVE (Tampil di Marketplace)</option>
+                                        <option value="draft">DRAFT (Disimpan)</option>
+                                        <option value="inactive">INACTIVE (Nonaktif)</option>
+                                        <option value="sold_out">SOLD OUT (Habis)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Deskripsi</label>
+                                <textarea name="description" rows="2" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" x-text="selectedListing.description"></textarea>
+                            </div>
+                        </div>
+                        <div class="mt-6 flex items-center justify-end space-x-3">
+                            <button type="button" @click="editListingModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
+                            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 shadow-sm">Simpan Perubahan</button>
+                        </div>
+                    </form>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 6: ADMIN EDIT KOMODITAS              -->
+    <!-- ========================================== -->
+    <div x-show="editCommodityModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="editCommodityModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                <h3 class="text-lg font-black text-slate-900 mb-1">Ubah Data Komoditas</h3>
+                <p class="text-xs text-slate-500 mb-4">Kelola nama, satuan, dan keterangan komoditas.</p>
+
+                <template x-if="selectedCommodity">
+                    <form action="{{ route('farmbridge.admin.commodities.update') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="_tab" value="my_activity">
+                        <input type="hidden" name="commodity_id" :value="selectedCommodity.id">
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Nama Komoditas</label>
+                                <input type="text" name="name" :value="selectedCommodity.name" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Satuan</label>
+                                <input type="text" name="unit" :value="selectedCommodity.unit" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Deskripsi</label>
+                                <textarea name="description" rows="2" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" x-text="selectedCommodity.description"></textarea>
+                            </div>
+                        </div>
+                        <div class="mt-6 flex items-center justify-end space-x-3">
+                            <button type="button" @click="editCommodityModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
+                            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm">Simpan Komoditas</button>
+                        </div>
+                    </form>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-8 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
+            <div class="flex items-center space-x-2">
+                <span class="font-bold text-slate-800">FarmBridge</span>
+                <span>• Platform Agribisnis Kolektif & Marketplace Mandiri</span>
+            </div>
+            <div>
+                Teknologi: <strong>Laravel 10</strong> + <strong>MySQL XAMPP</strong> (Tanpa Docker)
+            </div>
+        </div>
+    </footer>
+
+</body>
+</html>
