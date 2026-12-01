@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Models\User;
@@ -21,34 +22,7 @@ use App\Models\Agreement;
 class FarmBridgeController extends Controller
 {
     /**
-     * Resolve role dan user aktif dari session simulasi
-     */
-    private function resolveCurrentContext(): array
-    {
-        $currentRole = session('active_role', 'guest');
-        $activeUserId = session('active_user_id');
-        $currentUser = null;
-
-        if ($currentRole === 'farmer') {
-            if ($activeUserId) {
-                $currentUser = User::with('farmerProfile')
-                    ->where('role', 'farmer')
-                    ->find($activeUserId);
-            }
-            if (!$currentUser) {
-                $currentUser = User::with('farmerProfile')->where('role', 'farmer')->first();
-            }
-        } elseif ($currentRole === 'buyer') {
-            $currentUser = User::with('buyerProfile')->where('role', 'buyer')->first();
-        } elseif ($currentRole === 'admin') {
-            $currentUser = User::where('role', 'admin')->first();
-        }
-
-        return [$currentRole, $currentUser];
-    }
-
-    /**
-     * Tampilan utama platform FarmBridge (Marketplace & Collective Order)
+     * Halaman Utama Platform FarmBridge (Marketplace & Collective Order)
      */
     public function index(Request $request)
     {
@@ -95,8 +69,12 @@ class FarmBridgeController extends Controller
             });
         }
 
-        // 1. Dapatkan simulasi user aktif dari session
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
+        // 1. Dapatkan user yang sedang login via Laravel Auth
+        $currentUser = Auth::user();
+        if ($currentUser) {
+            $currentUser->load(['farmerProfile', 'buyerProfile']);
+        }
+        $currentRole = $currentUser ? $currentUser->role : 'guest';
 
         // 2. Data Marketplace:
         // Petani hanya melihat barang yang dia jual sendiri (dan tidak bisa membeli).
@@ -113,45 +91,57 @@ class FarmBridgeController extends Controller
                 ->get();
         }
 
-        // 3. Data Collective Order (Permintaan Pembeli Partai Besar)
-        $demands = BuyerDemand::with(['buyer.buyerProfile', 'commodity', 'collectiveBatch.items.harvestPlan.farmer'])
-            ->latest()
-            ->get();
-
-        // Hitung peringatan SLA (>= 10 hari belum dikirim)
-        $slaWarningQuery = CollectiveBatchItem::with(['collectiveBatch.buyerDemand.commodity', 'harvestPlan.farmer'])
-            ->whereIn('status', ['accepted', 'packing'])
-            ->whereNotNull('accepted_at')
-            ->where('accepted_at', '<=', now()->subDays(10));
-
-        if ($currentRole === 'farmer' && $currentUser) {
-            $slaWarningQuery->whereHas('harvestPlan', function ($q) use ($currentUser) {
-                $q->where('farmer_id', $currentUser->id);
-            });
+        // 3. Data Collective Order (hanya untuk pengguna yang sudah login; guest tidak ada kolektif)
+        if ($currentRole === 'guest') {
+            $demands = collect();
+        } else {
+            $demands = BuyerDemand::with(['buyer.buyerProfile', 'commodity', 'collectiveBatch.items.harvestPlan.farmer'])
+                ->latest()
+                ->get();
         }
-        $slaWarningItems = $slaWarningQuery->get();
+
+        // Hitung peringatan SLA (>= 10 hari belum dikirim) HANYA untuk akun petani pemilik item tsb
+        $slaWarningItems = collect();
+        if ($currentRole === 'farmer' && $currentUser) {
+            $slaWarningItems = CollectiveBatchItem::with(['collectiveBatch.buyerDemand.commodity', 'harvestPlan.farmer'])
+                ->whereIn('status', ['accepted', 'packing'])
+                ->whereNotNull('accepted_at')
+                ->where('accepted_at', '<=', now()->subDays(10))
+                ->whereHas('harvestPlan', function ($q) use ($currentUser) {
+                    $q->where('farmer_id', $currentUser->id);
+                })
+                ->get();
+        }
+
+        // Filter notifikasi auto-cancel hanya untuk petani pemilik item yang dibatalkan
+        if ($currentRole === 'farmer' && $currentUser) {
+            $newlyAutoCancelled = collect($newlyAutoCancelled)
+                ->filter(fn ($it) => $it->harvestPlan && $it->harvestPlan->farmer_id === $currentUser->id)
+                ->values()
+                ->all();
+        } else {
+            $newlyAutoCancelled = [];
+        }
 
         // 4. Referensi Harga Pasar PIHPS
         $priceReferences = PriceReference::with('commodity')
             ->latest('recorded_at')
             ->get();
 
-        // 5. Komoditas aktif untuk form tambah & semua komoditas untuk kelola Admin
+        // 5. Komoditas aktif untuk form & semua komoditas untuk kelola Admin
         $commodities = Commodity::where('is_active', true)->get();
         $allCommodities = Commodity::withCount(['productListings', 'buyerDemands'])->latest()->get();
 
-        // 6. Daftar petani untuk dropdown ganti akun demo
-        $demoFarmers = User::with('farmerProfile')->where('role', 'farmer')->get();
-
-        // 7. Data Riwayat & Monitoring sesuai role
+        // 6. Data Riwayat & Monitoring sesuai role user yang login
         $myOrders = collect();
         $myDemands = collect();
+        $incomingOrders = collect();
         $myContributions = collect();
         $myPayouts = collect();
         $adminStats = [];
 
         if ($currentUser && $currentRole === 'buyer') {
-            $myOrders = Order::with('items.productListing.commodity')
+            $myOrders = Order::with('items.productListing.commodity', 'items.productListing.farmer')
                 ->where('buyer_id', $currentUser->id)
                 ->latest()
                 ->get();
@@ -161,6 +151,13 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
         } elseif ($currentUser && $currentRole === 'farmer') {
+            $incomingOrders = OrderItem::with(['order.buyer.buyerProfile', 'productListing.commodity'])
+                ->whereHas('productListing', function ($q) use ($currentUser) {
+                    $q->where('farmer_id', $currentUser->id);
+                })
+                ->latest()
+                ->get();
+
             $myContributions = CollectiveBatchItem::with(['collectiveBatch.buyerDemand.commodity', 'harvestPlan', 'farmerPayout'])
                 ->whereHas('harvestPlan', function ($q) use ($currentUser) {
                     $q->where('farmer_id', $currentUser->id);
@@ -168,7 +165,10 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
 
-            $myPayouts = FarmerPayout::with('collectiveBatchItem.collectiveBatch.buyerDemand.commodity')
+            $myPayouts = FarmerPayout::with([
+                'collectiveBatchItem.collectiveBatch.buyerDemand.commodity',
+                'orderItem.productListing.commodity',
+            ])
                 ->where('farmer_id', $currentUser->id)
                 ->latest()
                 ->get();
@@ -184,7 +184,7 @@ class FarmBridgeController extends Controller
                 'total_orders_value' => Order::sum('total_amount'),
                 'total_payouts_count' => FarmerPayout::where('status', 'paid')->count(),
                 'total_payouts_value' => FarmerPayout::where('status', 'paid')->sum('net_amount'),
-                'recent_payouts' => FarmerPayout::with(['farmer', 'collectiveBatchItem.collectiveBatch.buyerDemand.commodity'])->latest()->take(10)->get(),
+                'recent_payouts' => FarmerPayout::with(['farmer', 'collectiveBatchItem.collectiveBatch.buyerDemand.commodity', 'orderItem.productListing.commodity'])->latest()->take(10)->get(),
                 'recent_orders' => Order::with(['buyer', 'items.productListing'])->latest()->take(10)->get(),
                 'all_users' => User::with(['farmerProfile', 'buyerProfile'])->latest()->get(),
                 'all_contributions' => CollectiveBatchItem::with(['harvestPlan.farmer', 'collectiveBatch.buyerDemand.commodity'])->latest()->take(15)->get(),
@@ -194,7 +194,6 @@ class FarmBridgeController extends Controller
         return view('farmbridge', compact(
             'currentRole',
             'currentUser',
-            'demoFarmers',
             'products',
             'demands',
             'priceReferences',
@@ -202,6 +201,7 @@ class FarmBridgeController extends Controller
             'allCommodities',
             'myOrders',
             'myDemands',
+            'incomingOrders',
             'myContributions',
             'myPayouts',
             'adminStats',
@@ -211,58 +211,11 @@ class FarmBridgeController extends Controller
     }
 
     /**
-     * Switch User untuk mempermudah pengujian & demonstrasi role
-     */
-    public function switchRole(Request $request)
-    {
-        $account = $request->input('account');
-        $role = $request->input('role', 'guest');
-        $userId = $request->input('user_id');
-
-        if ($account) {
-            if (str_starts_with($account, 'farmer:')) {
-                $id = (int) str_replace('farmer:', '', $account);
-                $farmer = User::where('role', 'farmer')->find($id);
-                $role = 'farmer';
-                $userId = $farmer?->id;
-            } else {
-                $role = $account;
-                $userId = null;
-            }
-        }
-
-        session([
-            'active_role' => $role,
-            'active_user_id' => $userId,
-        ]);
-
-        if ($role === 'farmer') {
-            $farmer = $userId
-                ? User::where('role', 'farmer')->find($userId)
-                : User::where('role', 'farmer')->first();
-            $label = ($farmer?->name ?? 'Petani') . ' (Petani)';
-        } elseif ($role === 'buyer') {
-            $buyer = User::where('role', 'buyer')->first();
-            $label = ($buyer?->name ?? 'Pembeli') . ' (Pembeli)';
-        } elseif ($role === 'admin') {
-            $label = 'Admin FarmBridge (Monitoring)';
-        } else {
-            $label = 'Pengunjung (Tamu)';
-        }
-
-        return redirect()->back()->with('success', 'Berhasil beralih mode sebagai: ' . $label);
-    }
-
-    /**
-     * Beli produk langsung di Direct Marketplace (DILARANG untuk Petani)
+     * Pembeli membeli produk langsung di Direct Marketplace (khusus role buyer)
      */
     public function buyProduct(Request $request)
     {
         session()->flash('active_tab', 'marketplace');
-
-        if (session('active_role') === 'farmer') {
-            return redirect()->back()->with('error', 'Akun petani tidak dapat membeli barang di Marketplace. Petani hanya menjual dan mengelola hasil panennya sendiri.');
-        }
 
         $request->validate([
             'product_id' => 'required|exists:product_listings,id',
@@ -270,19 +223,19 @@ class FarmBridgeController extends Controller
             'delivery_address' => 'required|string|max:500',
         ]);
 
-        $product = ProductListing::with('commodity')->findOrFail($request->product_id);
+        $buyer = Auth::user();
         $qty = (float) $request->quantity;
 
-        if ($qty > $product->available_quantity) {
-            return redirect()->back()->with('error', "Stok tidak mencukupi! Sisa stok tersedia hanya {$product->available_quantity} {$product->commodity->unit}.");
-        }
+        $result = DB::transaction(function () use ($request, $qty, $buyer) {
+            $product = ProductListing::with('commodity')
+                ->where('id', $request->product_id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $buyer = User::where('role', 'buyer')->first();
-        if (!$buyer) {
-            return redirect()->back()->with('error', 'Akun pembeli tidak ditemukan.');
-        }
+            if ($product->status !== 'active' || $qty > $product->available_quantity) {
+                return ['ok' => false, 'message' => "Stok tidak mencukupi! Sisa stok tersedia hanya {$product->available_quantity} {$product->commodity->unit}."];
+            }
 
-        DB::transaction(function () use ($product, $qty, $buyer, $request) {
             $subtotal = $qty * $product->price_per_unit;
 
             $order = Order::create([
@@ -291,7 +244,7 @@ class FarmBridgeController extends Controller
                 'subtotal' => $subtotal,
                 'total_amount' => $subtotal,
                 'delivery_address' => $request->delivery_address,
-                'status' => 'paid',
+                'status' => 'packing',
             ]);
 
             OrderItem::create([
@@ -300,7 +253,8 @@ class FarmBridgeController extends Controller
                 'quantity' => $qty,
                 'unit_price' => $product->price_per_unit,
                 'subtotal' => $subtotal,
-                'status' => 'paid',
+                'status' => 'packing',
+                'packed_at' => now(),
             ]);
 
             $product->available_quantity -= $qty;
@@ -309,50 +263,132 @@ class FarmBridgeController extends Controller
                 $product->status = 'sold_out';
             }
             $product->save();
+
+            return ['ok' => true, 'product' => $product];
         });
 
-        return redirect()->back()->with('success', "Pembelian {$qty} {$product->commodity->unit} {$product->title} berhasil! Stok otomatis terpotong di database MySQL.");
+        if (!$result['ok']) {
+            return redirect()->back()->with('error', $result['message']);
+        }
+
+        $product = $result['product'];
+        return redirect()->back()->with('success', "Pembelian {$qty} {$product->commodity->unit} {$product->title} berhasil! Pesanan langsung masuk ke daftar pembelian petani (status Sedang Dikemas).");
     }
 
     /**
-     * Tahap 1: Petani ikut kolektif -> LANGSUNG masuk status SEDANG DIKEMAS (packing)
-     * Tidak perlu melalui draf persetujuan pembeli lagi.
+     * Petani mengubah status pesanan pembelian marketplace menjadi SEDANG DIKIRIM
+     */
+    public function shipOrderItem(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'incoming_orders'));
+
+        $request->validate([
+            'order_item_id' => 'required|exists:order_items,id',
+        ]);
+
+        $farmer = Auth::user();
+        $orderItem = OrderItem::with(['order', 'productListing'])->findOrFail($request->order_item_id);
+
+        if ($orderItem->productListing->farmer_id !== $farmer->id) {
+            return redirect()->back()->with('error', 'Anda tidak dapat memproses pesanan milik petani lain.');
+        }
+
+        if ($orderItem->status !== 'packing') {
+            return redirect()->back()->with('error', 'Pesanan harus berstatus Sedang Dikemas sebelum dikirim.');
+        }
+
+        DB::transaction(function () use ($orderItem) {
+            $orderItem->status = 'shipped';
+            $orderItem->shipped_at = now();
+            $orderItem->save();
+
+            $orderItem->order->status = 'shipped';
+            $orderItem->order->save();
+        });
+
+        return redirect()->back()->with('success', 'Pesanan berhasil dikirim! Menunggu pembeli mengonfirmasi barang sudah diterima.');
+    }
+
+    /**
+     * Pembeli mengonfirmasi pesanan Direct Marketplace SUDAH DITERIMA -> Selesai & Dana Cair ke Petani
+     */
+    public function confirmOrderReceipt(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'my_activity'));
+
+        $request->validate([
+            'order_item_id' => 'required|exists:order_items,id',
+        ]);
+
+        $buyer = Auth::user();
+        $orderItem = OrderItem::with(['order', 'productListing.farmer'])->findOrFail($request->order_item_id);
+
+        if ($orderItem->order->buyer_id !== $buyer->id) {
+            return redirect()->back()->with('error', 'Anda hanya dapat mengonfirmasi pesanan milik Anda sendiri.');
+        }
+
+        if ($orderItem->status !== 'shipped') {
+            return redirect()->back()->with('error', 'Konfirmasi diterima hanya bisa dilakukan setelah petani mengubah status menjadi Dikirim.');
+        }
+
+        DB::transaction(function () use ($orderItem) {
+            $orderItem->status = 'completed';
+            $orderItem->save();
+
+            $allCompleted = $orderItem->order->items()->where('status', '!=', 'completed')->count() === 0;
+            if ($allCompleted) {
+                $orderItem->order->status = 'completed';
+                $orderItem->order->save();
+            }
+
+            FarmerPayout::create([
+                'payment_id' => null,
+                'collective_batch_item_id' => null,
+                'order_item_id' => $orderItem->id,
+                'farmer_id' => $orderItem->productListing->farmer_id,
+                'gross_amount' => $orderItem->subtotal,
+                'deduction_amount' => 0,
+                'net_amount' => $orderItem->subtotal,
+                'status' => 'paid',
+                'paid_at' => now(),
+            ]);
+        });
+
+        $amount = number_format($orderItem->subtotal, 0, ',', '.');
+        return redirect()->back()->with('success', "Pesanan dikonfirmasi SUDAH DITERIMA! Dana Rp {$amount} otomatis masuk ke {$orderItem->productListing->farmer->name}.");
+    }
+
+    /**
+     * Petani ikut kolektif -> LANGSUNG masuk status SEDANG DIKEMAS (packing)
      */
     public function contributeDemand(Request $request)
     {
         session()->flash('active_tab', 'collective');
-
-        if (in_array(session('active_role'), ['buyer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya akun Petani yang dapat mengajukan pasokan panen kolektif.');
-        }
 
         $request->validate([
             'demand_id' => 'required|exists:buyer_demands,id',
             'contributed_quantity' => 'required|numeric|min:1',
         ]);
 
-        $demand = BuyerDemand::with(['collectiveBatch', 'commodity'])->findOrFail($request->demand_id);
+        $farmer = Auth::user();
         $qty = (float) $request->contributed_quantity;
-        $remainingNeeded = $demand->required_quantity - $demand->fulfilled_quantity;
 
-        if ($remainingNeeded <= 0) {
-            return redirect()->back()->with('error', 'Permintaan ini sudah terpenuhi sepenuhnya!');
-        }
+        $result = DB::transaction(function () use ($request, $qty, $farmer) {
+            $demand = BuyerDemand::with(['collectiveBatch', 'commodity'])
+                ->where('id', $request->demand_id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($qty > $remainingNeeded) {
-            return redirect()->back()->with('error', "Kuantitas melebihi sisa kebutuhan ({$remainingNeeded} {$demand->commodity->unit})!");
-        }
+            $remainingNeeded = $demand->required_quantity - $demand->fulfilled_quantity;
 
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
-        $farmer = ($currentRole === 'farmer' && $currentUser)
-            ? $currentUser
-            : User::where('role', 'farmer')->first();
+            if ($remainingNeeded <= 0) {
+                return ['ok' => false, 'message' => 'Permintaan ini sudah terpenuhi sepenuhnya!'];
+            }
 
-        if (!$farmer) {
-            return redirect()->back()->with('error', 'Akun petani tidak ditemukan.');
-        }
+            if ($qty > $remainingNeeded) {
+                return ['ok' => false, 'message' => "Kuantitas melebihi sisa kebutuhan ({$remainingNeeded} {$demand->commodity->unit})!"];
+            }
 
-        DB::transaction(function () use ($demand, $qty, $farmer) {
             $harvestPlan = HarvestPlan::firstOrCreate(
                 [
                     'farmer_id' => $farmer->id,
@@ -379,7 +415,6 @@ class FarmBridgeController extends Controller
             }
 
             $now = now();
-            // Langsung masuk status 'packing' (Sedang Dikemas) dan menambah kuota permintaan
             $item = CollectiveBatchItem::create([
                 'collective_batch_id' => $batch->id,
                 'harvest_plan_id' => $harvestPlan->id,
@@ -409,35 +444,38 @@ class FarmBridgeController extends Controller
 
             $batch->total_quantity += $qty;
             $batch->save();
+
+            return ['ok' => true, 'demand' => $demand];
         });
 
-        return redirect()->back()->with('success', "Berhasil ikut kolektif {$qty} {$demand->commodity->unit} ({$farmer->name})! Status langsung masuk ke SEDANG DIKEMAS (timer SLA 14 hari aktif).");
+        if (!$result['ok']) {
+            return redirect()->back()->with('error', $result['message']);
+        }
+
+        $demand = $result['demand'];
+        return redirect()->back()->with('success', "Berhasil ikut kolektif {$qty} {$demand->commodity->unit}! Status langsung masuk ke SEDANG DIKEMAS (timer SLA 14 hari aktif).");
     }
 
     /**
-     * Tahap 2: Petani mengubah status menjadi SEDANG DIKIRIM
+     * Petani mengubah status menjadi SEDANG DIKIRIM
      */
     public function shipContribution(Request $request)
     {
         session()->flash('active_tab', $request->input('_tab', 'collective'));
 
-        if (in_array(session('active_role'), ['buyer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya Petani yang dapat mengubah status menjadi Sedang Dikirim.');
-        }
-
         $request->validate([
             'item_id' => 'required|exists:collective_batch_items,id',
         ]);
 
+        $farmer = Auth::user();
         $item = CollectiveBatchItem::with('harvestPlan')->findOrFail($request->item_id);
 
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
-        if ($currentRole === 'farmer' && $currentUser && $item->harvestPlan->farmer_id !== $currentUser->id) {
+        if ($item->harvestPlan->farmer_id !== $farmer->id) {
             return redirect()->back()->with('error', 'Anda tidak dapat mengubah status pasokan milik petani lain.');
         }
 
         if (!in_array($item->status, ['accepted', 'packing'])) {
-            return redirect()->back()->with('error', 'Item harus berstatus Disetujui atau Sedang Dikemas sebelum dikirim!');
+            return redirect()->back()->with('error', 'Item harus berstatus Sedang Dikemas sebelum dikirim!');
         }
 
         $item->status = 'shipped';
@@ -448,21 +486,22 @@ class FarmBridgeController extends Controller
     }
 
     /**
-     * Tahap 5 & 6: Pembeli konfirmasi SUDAH DITERIMA -> Status Selesai & Uang Otomatis Masuk ke Petani
+     * Pembeli konfirmasi SUDAH DITERIMA -> Status Selesai & Uang Otomatis Masuk ke Petani
      */
     public function confirmReceipt(Request $request)
     {
         session()->flash('active_tab', $request->input('_tab', 'collective'));
 
-        if (in_array(session('active_role'), ['farmer', 'admin'])) {
-            return redirect()->back()->with('error', 'Pencairan dana hanya dipicu setelah Pembeli mengonfirmasi barang sudah diterima.');
-        }
-
         $request->validate([
             'item_id' => 'required|exists:collective_batch_items,id',
         ]);
 
+        $buyer = Auth::user();
         $item = CollectiveBatchItem::with(['collectiveBatch.buyerDemand', 'harvestPlan.farmer'])->findOrFail($request->item_id);
+
+        if ($item->collectiveBatch->buyerDemand->buyer_id !== $buyer->id) {
+            return redirect()->back()->with('error', 'Anda hanya dapat mengonfirmasi penerimaan untuk permintaan milik Anda sendiri.');
+        }
 
         if ($item->status !== 'shipped') {
             return redirect()->back()->with('error', 'Konfirmasi penerimaan hanya bisa dilakukan setelah petani mengirim barang (status Sedang Dikirim).');
@@ -491,7 +530,38 @@ class FarmBridgeController extends Controller
         });
 
         $payoutAmount = number_format($item->accepted_quantity * $item->unit_price, 0, ',', '.');
-        return redirect()->back()->with('success', "Barang dikonfirmasi SUDAH DITERIMA oleh Pembeli! Status selesai dan dana sebesar Rp {$payoutAmount} otomatis masuk ke {$item->harvestPlan->farmer->name}.");
+        return redirect()->back()->with('success', "Barang dikonfirmasi SUDAH DITERIMA! Status selesai dan dana sebesar Rp {$payoutAmount} otomatis masuk ke {$item->harvestPlan->farmer->name}.");
+    }
+
+    /**
+     * Cari komoditas berdasarkan nama (atau buat baru jika petani mengetik komoditas baru)
+     */
+    private function resolveOrCreateCommodity(?int $commodityId, ?string $commodityName, ?string $unit = 'kg'): Commodity
+    {
+        if (!empty($commodityName)) {
+            $cleanName = trim($commodityName);
+            $existing = Commodity::whereRaw('LOWER(name) = ?', [Str::lower($cleanName)])->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            $baseSlug = Str::slug($cleanName) ?: 'komoditas';
+            $slug = $baseSlug;
+            $counter = 1;
+            while (Commodity::where('slug', $slug)->exists()) {
+                $slug = $baseSlug . '-' . $counter++;
+            }
+
+            return Commodity::create([
+                'name' => $cleanName,
+                'slug' => $slug,
+                'unit' => trim((string) $unit) ?: 'kg',
+                'description' => 'Komoditas ditambahkan oleh petani.',
+                'is_active' => true,
+            ]);
+        }
+
+        return Commodity::findOrFail($commodityId);
     }
 
     /**
@@ -501,12 +571,10 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', 'marketplace');
 
-        if (in_array(session('active_role'), ['buyer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya akun Petani yang dapat menambahkan barang jualan baru.');
-        }
-
         $request->validate([
-            'commodity_id' => 'required|exists:commodities,id',
+            'commodity_name' => 'required_without:commodity_id|nullable|string|max:100',
+            'commodity_id' => 'required_without:commodity_name|nullable|exists:commodities,id',
+            'commodity_unit' => 'nullable|string|max:30',
             'title' => 'required|string|max:255',
             'price_per_unit' => 'required|numeric|min:500',
             'initial_quantity' => 'required|numeric|min:1',
@@ -515,14 +583,16 @@ class FarmBridgeController extends Controller
             'status' => 'nullable|in:active,draft,inactive',
         ]);
 
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
-        $farmer = ($currentRole === 'farmer' && $currentUser)
-            ? $currentUser
-            : User::where('role', 'farmer')->first();
+        $farmer = Auth::user();
+        $commodity = $this->resolveOrCreateCommodity(
+            $request->input('commodity_id'),
+            $request->input('commodity_name'),
+            $request->input('commodity_unit', 'kg')
+        );
 
         ProductListing::create([
             'farmer_id' => $farmer->id,
-            'commodity_id' => $request->commodity_id,
+            'commodity_id' => $commodity->id,
             'title' => $request->title,
             'description' => $request->description,
             'price_per_unit' => $request->price_per_unit,
@@ -543,13 +613,11 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', 'marketplace');
 
-        if (in_array(session('active_role'), ['buyer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya akun Petani yang dapat mengubah barang jualannya.');
-        }
-
         $request->validate([
             'listing_id' => 'required|exists:product_listings,id',
-            'commodity_id' => 'required|exists:commodities,id',
+            'commodity_name' => 'required_without:commodity_id|nullable|string|max:100',
+            'commodity_id' => 'required_without:commodity_name|nullable|exists:commodities,id',
+            'commodity_unit' => 'nullable|string|max:30',
             'title' => 'required|string|max:255',
             'price_per_unit' => 'required|numeric|min:500',
             'available_quantity' => 'required|numeric|min:0',
@@ -558,16 +626,18 @@ class FarmBridgeController extends Controller
             'status' => 'required|in:draft,active,sold_out,inactive',
         ]);
 
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
-        $farmer = ($currentRole === 'farmer' && $currentUser)
-            ? $currentUser
-            : User::where('role', 'farmer')->first();
-
+        $farmer = Auth::user();
         $listing = ProductListing::findOrFail($request->listing_id);
 
         if ($listing->farmer_id !== $farmer->id) {
             return redirect()->back()->with('error', 'Anda tidak memiliki akses untuk mengubah barang jualan milik petani lain.');
         }
+
+        $commodity = $this->resolveOrCreateCommodity(
+            $request->input('commodity_id'),
+            $request->input('commodity_name'),
+            $request->input('commodity_unit', 'kg')
+        );
 
         $status = $request->status;
         if ((float) $request->available_quantity <= 0 && $status === 'active') {
@@ -575,7 +645,7 @@ class FarmBridgeController extends Controller
         }
 
         $listing->update([
-            'commodity_id' => $request->commodity_id,
+            'commodity_id' => $commodity->id,
             'title' => $request->title,
             'description' => $request->description,
             'price_per_unit' => $request->price_per_unit,
@@ -595,19 +665,11 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', 'marketplace');
 
-        if (in_array(session('active_role'), ['buyer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya akun Petani yang dapat menghapus barang jualannya.');
-        }
-
         $request->validate([
             'listing_id' => 'required|exists:product_listings,id',
         ]);
 
-        [$currentRole, $currentUser] = $this->resolveCurrentContext();
-        $farmer = ($currentRole === 'farmer' && $currentUser)
-            ? $currentUser
-            : User::where('role', 'farmer')->first();
-
+        $farmer = Auth::user();
         $listing = ProductListing::findOrFail($request->listing_id);
 
         if ($listing->farmer_id !== $farmer->id) {
@@ -631,10 +693,6 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', 'collective');
 
-        if (in_array(session('active_role'), ['farmer', 'admin'])) {
-            return redirect()->back()->with('error', 'Hanya akun Pembeli yang dapat membuat permintaan pasokan kolektif.');
-        }
-
         $request->validate([
             'commodity_id' => 'required|exists:commodities,id',
             'required_quantity' => 'required|numeric|min:10',
@@ -644,7 +702,7 @@ class FarmBridgeController extends Controller
             'required_grade' => 'nullable|string|max:50',
         ]);
 
-        $buyer = User::where('role', 'buyer')->first();
+        $buyer = Auth::user();
 
         DB::transaction(function () use ($request, $buyer) {
             $demand = BuyerDemand::create([
@@ -697,10 +755,6 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', $request->input('_tab', 'my_activity'));
 
-        if (session('active_role') !== 'admin') {
-            return redirect()->back()->with('error', 'Hanya Admin yang dapat mengelola data komoditas.');
-        }
-
         $request->validate([
             'name' => 'required|string|max:100',
             'unit' => 'required|string|max:30',
@@ -745,10 +799,6 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', $request->input('_tab', 'my_activity'));
 
-        if (session('active_role') !== 'admin') {
-            return redirect()->back()->with('error', 'Hanya Admin yang dapat mengubah data komoditas.');
-        }
-
         $request->validate([
             'commodity_id' => 'required|exists:commodities,id',
             'name' => 'required|string|max:100',
@@ -773,10 +823,6 @@ class FarmBridgeController extends Controller
     {
         session()->flash('active_tab', $request->input('_tab', 'my_activity'));
 
-        if (session('active_role') !== 'admin') {
-            return redirect()->back()->with('error', 'Hanya Admin yang dapat mengaktifkan/menonaktifkan komoditas.');
-        }
-
         $request->validate([
             'commodity_id' => 'required|exists:commodities,id',
         ]);
@@ -795,10 +841,6 @@ class FarmBridgeController extends Controller
     public function storePriceReference(Request $request)
     {
         session()->flash('active_tab', $request->input('_tab', 'prices'));
-
-        if (session('active_role') !== 'admin') {
-            return redirect()->back()->with('error', 'Hanya Admin yang dapat menambah referensi harga pasar.');
-        }
 
         $request->validate([
             'commodity_id' => 'required|exists:commodities,id',

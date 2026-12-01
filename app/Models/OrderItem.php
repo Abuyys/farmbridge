@@ -16,12 +16,16 @@ class OrderItem extends Model
         'unit_price',
         'subtotal',
         'status',
+        'packed_at',
+        'shipped_at',
     ];
 
     protected $casts = [
         'quantity' => 'decimal:2',
         'unit_price' => 'decimal:2',
         'subtotal' => 'decimal:2',
+        'packed_at' => 'datetime',
+        'shipped_at' => 'datetime',
     ];
 
     public function order()

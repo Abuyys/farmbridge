@@ -1,39 +1,63 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\FarmBridgeController;
+use App\Http\Controllers\ProfileController;
 
-// Halaman Utama & Tampilan Aplikasi
+// Halaman Utama Platform (terbuka untuk publik/pengunjung & pengguna login)
 Route::get('/', [FarmBridgeController::class, 'index'])->name('farmbridge.index');
 
-// Switch Role Simulasi (Petani, Pembeli, Admin, Guest)
-Route::post('/switch-role', [FarmBridgeController::class, 'switchRole'])->name('farmbridge.switch-role');
+// Autentikasi (Login, Register, Logout)
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/register', [AuthController::class, 'register'])->name('register.store');
+});
 
-// Aksi Marketplace: Beli Produk (Dilarang untuk Petani)
-Route::post('/buy-product', [FarmBridgeController::class, 'buyProduct'])->name('farmbridge.buy');
+Route::post('/logout', [AuthController::class, 'logout'])
+    ->middleware('auth')
+    ->name('logout');
 
-// Aksi Collective Order: Petani Ikut Kolektif -> Langsung Masuk Status SEDANG DIKEMAS (Packing)
-Route::post('/contribute-demand', [FarmBridgeController::class, 'contributeDemand'])->name('farmbridge.contribute');
+// Manajemen Akun & Profil (Petani / Pembeli / Admin)
+Route::middleware('auth')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::post('/profile/account', [ProfileController::class, 'updateAccount'])->name('profile.account.update');
+    Route::post('/profile/farmer', [ProfileController::class, 'updateFarmerProfile'])
+        ->middleware('role:farmer')
+        ->name('profile.farmer.update');
+    Route::post('/profile/buyer', [ProfileController::class, 'updateBuyerProfile'])
+        ->middleware('role:buyer')
+        ->name('profile.buyer.update');
 
-// Aksi Collective Order: Petani Mengubah Status Menjadi SEDANG DIKIRIM (Shipped)
-Route::post('/ship-contribution', [FarmBridgeController::class, 'shipContribution'])->name('farmbridge.ship-contribution');
+    // Helper Simulasi SLA untuk pengujian timer 10 hari & 14 hari
+    Route::post('/simulate-sla', [FarmBridgeController::class, 'simulateSla'])->name('farmbridge.simulate-sla');
+});
 
-// Aksi Collective Order: Pembeli Konfirmasi Barang Sudah Diterima -> Selesai & Uang Otomatis Masuk ke Petani
-Route::post('/confirm-receipt', [FarmBridgeController::class, 'confirmReceipt'])->name('farmbridge.confirm-receipt');
+// Fitur Khusus Petani (role:farmer)
+Route::middleware(['auth', 'role:farmer'])->group(function () {
+    Route::post('/create-listing', [FarmBridgeController::class, 'createListing'])->name('farmbridge.create-listing');
+    Route::post('/update-listing', [FarmBridgeController::class, 'updateListing'])->name('farmbridge.update-listing');
+    Route::post('/delete-listing', [FarmBridgeController::class, 'deleteListing'])->name('farmbridge.delete-listing');
+    Route::post('/ship-order-item', [FarmBridgeController::class, 'shipOrderItem'])->name('farmbridge.ship-order-item');
 
-// Helper Simulasi SLA (Memajukan Hari untuk Uji Peringatan H+10 & Auto-Cancel H+14)
-Route::post('/simulate-sla', [FarmBridgeController::class, 'simulateSla'])->name('farmbridge.simulate-sla');
+    Route::post('/contribute-demand', [FarmBridgeController::class, 'contributeDemand'])->name('farmbridge.contribute');
+    Route::post('/ship-contribution', [FarmBridgeController::class, 'shipContribution'])->name('farmbridge.ship-contribution');
+});
 
-// Aksi Petani: CRUD Barang Jualan Sendiri di Marketplace
-Route::post('/create-listing', [FarmBridgeController::class, 'createListing'])->name('farmbridge.create-listing');
-Route::post('/update-listing', [FarmBridgeController::class, 'updateListing'])->name('farmbridge.update-listing');
-Route::post('/delete-listing', [FarmBridgeController::class, 'deleteListing'])->name('farmbridge.delete-listing');
+// Fitur Khusus Pembeli (role:buyer)
+Route::middleware(['auth', 'role:buyer'])->group(function () {
+    Route::post('/buy-product', [FarmBridgeController::class, 'buyProduct'])->name('farmbridge.buy');
+    Route::post('/confirm-order-receipt', [FarmBridgeController::class, 'confirmOrderReceipt'])->name('farmbridge.confirm-order-receipt');
+    Route::post('/create-demand', [FarmBridgeController::class, 'createDemand'])->name('farmbridge.create-demand');
+    Route::post('/confirm-receipt', [FarmBridgeController::class, 'confirmReceipt'])->name('farmbridge.confirm-receipt');
+});
 
-// Aksi Pembeli: Buat Permintaan Pasokan Baru (Collective Order)
-Route::post('/create-demand', [FarmBridgeController::class, 'createDemand'])->name('farmbridge.create-demand');
-
-// Aksi Admin: Mengelola Komoditas & Harga Acuan Pasar
-Route::post('/admin/commodities', [FarmBridgeController::class, 'storeCommodity'])->name('farmbridge.admin.commodities.store');
-Route::post('/admin/commodities/update', [FarmBridgeController::class, 'updateCommodity'])->name('farmbridge.admin.commodities.update');
-Route::post('/admin/commodities/toggle', [FarmBridgeController::class, 'toggleCommodity'])->name('farmbridge.admin.commodities.toggle');
-Route::post('/admin/price-references', [FarmBridgeController::class, 'storePriceReference'])->name('farmbridge.admin.prices.store');
+// Fitur Khusus Admin (role:admin)
+Route::middleware(['auth', 'role:admin'])->group(function () {
+    Route::post('/admin/commodities', [FarmBridgeController::class, 'storeCommodity'])->name('farmbridge.admin.commodities.store');
+    Route::post('/admin/commodities/update', [FarmBridgeController::class, 'updateCommodity'])->name('farmbridge.admin.commodities.update');
+    Route::post('/admin/commodities/toggle', [FarmBridgeController::class, 'toggleCommodity'])->name('farmbridge.admin.commodities.toggle');
+    Route::post('/admin/price-references', [FarmBridgeController::class, 'storePriceReference'])->name('farmbridge.admin.prices.store');
+});
