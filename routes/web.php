@@ -31,8 +31,9 @@ Route::middleware('auth')->group(function () {
         ->middleware('role:buyer')
         ->name('profile.buyer.update');
 
-    // Helper Simulasi SLA untuk pengujian timer 10 hari & 14 hari
+    // Helper Simulasi SLA & Deadline untuk pengujian
     Route::post('/simulate-sla', [FarmBridgeController::class, 'simulateSla'])->name('farmbridge.simulate-sla');
+    Route::post('/simulate-deadline', [FarmBridgeController::class, 'simulateDemandDeadline'])->name('farmbridge.simulate-deadline');
 });
 
 // Fitur Khusus Petani (role:farmer)
@@ -44,6 +45,17 @@ Route::middleware(['auth', 'role:farmer'])->group(function () {
 
     Route::post('/contribute-demand', [FarmBridgeController::class, 'contributeDemand'])->name('farmbridge.contribute');
     Route::post('/ship-contribution', [FarmBridgeController::class, 'shipContribution'])->name('farmbridge.ship-contribution');
+    Route::post('/cancel-contribution', [FarmBridgeController::class, 'cancelContribution'])->name('farmbridge.cancel-contribution');
+
+    // Rencana Panen Mandiri (Harvest Plans)
+    Route::post('/harvest-plans', [FarmBridgeController::class, 'storeHarvestPlan'])->name('farmbridge.harvest-plans.store');
+    Route::post('/harvest-plans/update', [FarmBridgeController::class, 'updateHarvestPlan'])->name('farmbridge.harvest-plans.update');
+    Route::post('/harvest-plans/delete', [FarmBridgeController::class, 'deleteHarvestPlan'])->name('farmbridge.harvest-plans.delete');
+});
+
+// Smart Matching (dapat dipicu Pembeli atau Petani yang login)
+Route::middleware('auth')->group(function () {
+    Route::post('/generate-matches', [FarmBridgeController::class, 'generateMatches'])->name('farmbridge.generate-matches');
 });
 
 // Fitur Khusus Pembeli (role:buyer)
@@ -51,6 +63,7 @@ Route::middleware(['auth', 'role:buyer'])->group(function () {
     Route::post('/buy-product', [FarmBridgeController::class, 'buyProduct'])->name('farmbridge.buy');
     Route::post('/confirm-order-receipt', [FarmBridgeController::class, 'confirmOrderReceipt'])->name('farmbridge.confirm-order-receipt');
     Route::post('/create-demand', [FarmBridgeController::class, 'createDemand'])->name('farmbridge.create-demand');
+    Route::post('/pay-demand', [FarmBridgeController::class, 'payDemand'])->name('farmbridge.pay-demand');
     Route::post('/confirm-receipt', [FarmBridgeController::class, 'confirmReceipt'])->name('farmbridge.confirm-receipt');
 });
 

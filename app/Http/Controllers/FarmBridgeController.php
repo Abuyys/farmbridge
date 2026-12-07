@@ -18,6 +18,10 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\FarmerPayout;
 use App\Models\Agreement;
+use App\Models\Payment;
+use App\Models\Refund;
+use App\Models\MatchRecommendation;
+use App\Models\MatchItem;
 
 class FarmBridgeController extends Controller
 {
@@ -69,6 +73,9 @@ class FarmBridgeController extends Controller
             });
         }
 
+        // 0b. Evaluasi Penutupan Permintaan Kolektif yang Melewati Deadline & Proses Refund Otomatis
+        $newlyClosedDemands = $this->closeExpiredDemandsAndProcessRefunds();
+
         // 1. Dapatkan user yang sedang login via Laravel Auth
         $currentUser = Auth::user();
         if ($currentUser) {
@@ -95,7 +102,14 @@ class FarmBridgeController extends Controller
         if ($currentRole === 'guest') {
             $demands = collect();
         } else {
-            $demands = BuyerDemand::with(['buyer.buyerProfile', 'commodity', 'collectiveBatch.items.harvestPlan.farmer'])
+            $demands = BuyerDemand::with([
+                'buyer.buyerProfile',
+                'commodity',
+                'payment.refunds',
+                'collectiveBatch.items.harvestPlan.farmer',
+                'collectiveBatch.items.agreement',
+                'matchRecommendations.items.harvestPlan.farmer',
+            ])
                 ->latest()
                 ->get();
         }
@@ -123,6 +137,16 @@ class FarmBridgeController extends Controller
             $newlyAutoCancelled = [];
         }
 
+        // Filter notifikasi penutupan deadline & refund hanya untuk pembeli pemilik demand
+        if ($currentRole === 'buyer' && $currentUser) {
+            $newlyClosedDemands = collect($newlyClosedDemands)
+                ->filter(fn ($dm) => $dm->buyer_id === $currentUser->id)
+                ->values()
+                ->all();
+        } else {
+            $newlyClosedDemands = [];
+        }
+
         // 4. Referensi Harga Pasar PIHPS
         $priceReferences = PriceReference::with('commodity')
             ->latest('recorded_at')
@@ -135,20 +159,60 @@ class FarmBridgeController extends Controller
         // 6. Data Riwayat & Monitoring sesuai role user yang login
         $myOrders = collect();
         $myDemands = collect();
+        $myPayments = collect();
+        $myRefunds = collect();
+        $myHarvestPlans = collect();
+        $myAgreements = collect();
+        $smartMatches = collect();
         $incomingOrders = collect();
         $myContributions = collect();
         $myPayouts = collect();
         $adminStats = [];
 
         if ($currentUser && $currentRole === 'buyer') {
-            $myOrders = Order::with('items.productListing.commodity', 'items.productListing.farmer')
+            $myOrders = Order::with(['items.productListing.commodity', 'items.productListing.farmer', 'payment'])
                 ->where('buyer_id', $currentUser->id)
                 ->latest()
                 ->get();
 
-            $myDemands = BuyerDemand::with(['commodity', 'collectiveBatch.items.harvestPlan.farmer'])
+            $myDemands = BuyerDemand::with([
+                'commodity',
+                'payment.refunds',
+                'collectiveBatch.items.harvestPlan.farmer',
+                'collectiveBatch.items.agreement',
+                'matchRecommendations.items.harvestPlan.farmer',
+            ])
                 ->where('buyer_id', $currentUser->id)
                 ->latest()
+                ->get();
+
+            $myPayments = Payment::with(['buyerDemand.commodity', 'order', 'refunds'])
+                ->where(function ($q) use ($currentUser) {
+                    $q->whereHas('order', fn ($oq) => $oq->where('buyer_id', $currentUser->id))
+                      ->orWhereHas('buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id));
+                })
+                ->latest()
+                ->get();
+
+            $myRefunds = Refund::with('payment.buyerDemand.commodity')
+                ->whereHas('payment.buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
+                ->latest()
+                ->get();
+
+            $myAgreements = Agreement::with([
+                'collectiveBatchItem.collectiveBatch.buyerDemand.commodity',
+                'collectiveBatchItem.harvestPlan.farmer',
+            ])
+                ->whereHas('collectiveBatchItem.collectiveBatch.buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
+                ->latest()
+                ->get();
+
+            $smartMatches = MatchRecommendation::with([
+                'buyerDemand.commodity',
+                'items.harvestPlan.farmer.farmerProfile',
+            ])
+                ->whereHas('buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
+                ->latest('generated_at')
                 ->get();
         } elseif ($currentUser && $currentRole === 'farmer') {
             $incomingOrders = OrderItem::with(['order.buyer.buyerProfile', 'productListing.commodity'])
@@ -158,11 +222,41 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
 
-            $myContributions = CollectiveBatchItem::with(['collectiveBatch.buyerDemand.commodity', 'harvestPlan', 'farmerPayout'])
+            $myContributions = CollectiveBatchItem::with([
+                'collectiveBatch.buyerDemand.commodity',
+                'collectiveBatch.buyerDemand.buyer',
+                'harvestPlan',
+                'agreement',
+                'farmerPayout',
+            ])
                 ->whereHas('harvestPlan', function ($q) use ($currentUser) {
                     $q->where('farmer_id', $currentUser->id);
                 })
                 ->latest()
+                ->get();
+
+            $myHarvestPlans = HarvestPlan::with(['commodity', 'collectiveBatchItems'])
+                ->where('farmer_id', $currentUser->id)
+                ->latest()
+                ->get();
+
+            $myAgreements = Agreement::with([
+                'collectiveBatchItem.collectiveBatch.buyerDemand.commodity',
+                'collectiveBatchItem.collectiveBatch.buyerDemand.buyer',
+                'collectiveBatchItem.harvestPlan',
+            ])
+                ->whereHas('collectiveBatchItem.harvestPlan', fn ($hq) => $hq->where('farmer_id', $currentUser->id))
+                ->latest()
+                ->get();
+
+            $smartMatches = MatchRecommendation::with([
+                'buyerDemand.commodity',
+                'buyerDemand.buyer.buyerProfile',
+                'items' => fn ($iq) => $iq->whereHas('harvestPlan', fn ($hq) => $hq->where('farmer_id', $currentUser->id))->with('harvestPlan'),
+            ])
+                ->whereHas('buyerDemand', fn ($dq) => $dq->whereIn('status', ['open', 'partially_fulfilled']))
+                ->whereHas('items.harvestPlan', fn ($hq) => $hq->where('farmer_id', $currentUser->id))
+                ->latest('generated_at')
                 ->get();
 
             $myPayouts = FarmerPayout::with([
@@ -184,8 +278,11 @@ class FarmBridgeController extends Controller
                 'total_orders_value' => Order::sum('total_amount'),
                 'total_payouts_count' => FarmerPayout::where('status', 'paid')->count(),
                 'total_payouts_value' => FarmerPayout::where('status', 'paid')->sum('net_amount'),
+                'total_payments_value' => Payment::sum('amount'),
+                'total_refunds_value' => Refund::where('status', 'completed')->sum('amount'),
                 'recent_payouts' => FarmerPayout::with(['farmer', 'collectiveBatchItem.collectiveBatch.buyerDemand.commodity', 'orderItem.productListing.commodity'])->latest()->take(10)->get(),
-                'recent_orders' => Order::with(['buyer', 'items.productListing'])->latest()->take(10)->get(),
+                'recent_orders' => Order::with(['buyer', 'items.productListing', 'payment'])->latest()->take(10)->get(),
+                'recent_refunds' => Refund::with(['payment.buyerDemand.buyer', 'payment.buyerDemand.commodity'])->latest()->take(10)->get(),
                 'all_users' => User::with(['farmerProfile', 'buyerProfile'])->latest()->get(),
                 'all_contributions' => CollectiveBatchItem::with(['harvestPlan.farmer', 'collectiveBatch.buyerDemand.commodity'])->latest()->take(15)->get(),
             ];
@@ -201,12 +298,18 @@ class FarmBridgeController extends Controller
             'allCommodities',
             'myOrders',
             'myDemands',
+            'myPayments',
+            'myRefunds',
+            'myHarvestPlans',
+            'myAgreements',
+            'smartMatches',
             'incomingOrders',
             'myContributions',
             'myPayouts',
             'adminStats',
             'slaWarningItems',
-            'newlyAutoCancelled'
+            'newlyAutoCancelled',
+            'newlyClosedDemands'
         ));
     }
 
@@ -255,6 +358,16 @@ class FarmBridgeController extends Controller
                 'subtotal' => $subtotal,
                 'status' => 'packing',
                 'packed_at' => now(),
+            ]);
+
+            Payment::create([
+                'buyer_demand_id' => null,
+                'order_id' => $order->id,
+                'payment_reference' => 'PAY-MKT-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+                'amount' => $subtotal,
+                'payment_type' => 'marketplace',
+                'status' => 'paid',
+                'paid_at' => now(),
             ]);
 
             $product->available_quantity -= $qty;
@@ -321,7 +434,7 @@ class FarmBridgeController extends Controller
         ]);
 
         $buyer = Auth::user();
-        $orderItem = OrderItem::with(['order', 'productListing.farmer'])->findOrFail($request->order_item_id);
+        $orderItem = OrderItem::with(['order.payment', 'productListing.farmer'])->findOrFail($request->order_item_id);
 
         if ($orderItem->order->buyer_id !== $buyer->id) {
             return redirect()->back()->with('error', 'Anda hanya dapat mengonfirmasi pesanan milik Anda sendiri.');
@@ -342,7 +455,7 @@ class FarmBridgeController extends Controller
             }
 
             FarmerPayout::create([
-                'payment_id' => null,
+                'payment_id' => $orderItem->order->payment?->id,
                 'collective_batch_item_id' => null,
                 'order_item_id' => $orderItem->id,
                 'farmer_id' => $orderItem->productListing->farmer_id,
@@ -363,11 +476,13 @@ class FarmBridgeController extends Controller
      */
     public function contributeDemand(Request $request)
     {
-        session()->flash('active_tab', 'collective');
+        session()->flash('active_tab', $request->input('_tab', 'collective'));
 
         $request->validate([
             'demand_id' => 'required|exists:buyer_demands,id',
             'contributed_quantity' => 'required|numeric|min:1',
+            'harvest_plan_id' => 'nullable|exists:harvest_plans,id',
+            'match_recommendation_id' => 'nullable|exists:match_recommendations,id',
         ]);
 
         $farmer = Auth::user();
@@ -379,6 +494,10 @@ class FarmBridgeController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if (in_array($demand->status, ['expired', 'cancelled', 'fulfilled']) || ($demand->deadline_at && $demand->deadline_at->isPast())) {
+                return ['ok' => false, 'message' => 'Permintaan kolektif ini sudah ditutup atau melewati batas waktu (deadline).'];
+            }
+
             $remainingNeeded = $demand->required_quantity - $demand->fulfilled_quantity;
 
             if ($remainingNeeded <= 0) {
@@ -389,20 +508,42 @@ class FarmBridgeController extends Controller
                 return ['ok' => false, 'message' => "Kuantitas melebihi sisa kebutuhan ({$remainingNeeded} {$demand->commodity->unit})!"];
             }
 
-            $harvestPlan = HarvestPlan::firstOrCreate(
-                [
-                    'farmer_id' => $farmer->id,
-                    'commodity_id' => $demand->commodity_id,
-                ],
-                [
-                    'estimated_quantity' => $qty * 2,
-                    'available_quantity' => $qty * 2,
-                    'estimated_harvest_date' => $demand->needed_date,
-                    'grade' => $demand->required_grade ?? 'Grade A',
-                    'notes' => 'Alokasi panen untuk Collective Order ' . $demand->id,
-                    'status' => 'partially_allocated',
-                ]
-            );
+            if ($request->filled('harvest_plan_id')) {
+                $harvestPlan = HarvestPlan::where('id', $request->harvest_plan_id)
+                    ->where('farmer_id', $farmer->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($harvestPlan->commodity_id !== $demand->commodity_id) {
+                    return ['ok' => false, 'message' => 'Komoditas rencana panen tidak sesuai dengan permintaan kolektif.'];
+                }
+                if ($qty > (float) $harvestPlan->available_quantity) {
+                    return ['ok' => false, 'message' => "Sisa kapasitas rencana panen hanya {$harvestPlan->available_quantity} {$demand->commodity->unit}."];
+                }
+            } else {
+                $harvestPlan = HarvestPlan::where('farmer_id', $farmer->id)
+                    ->where('commodity_id', $demand->commodity_id)
+                    ->orderByDesc('available_quantity')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$harvestPlan) {
+                    $harvestPlan = HarvestPlan::create([
+                        'farmer_id' => $farmer->id,
+                        'commodity_id' => $demand->commodity_id,
+                        'estimated_quantity' => $qty * 2,
+                        'available_quantity' => $qty * 2,
+                        'estimated_harvest_date' => $demand->needed_date,
+                        'grade' => $demand->required_grade ?? 'Grade A',
+                        'notes' => 'Alokasi panen untuk Collective Order ' . $demand->id,
+                        'status' => 'partially_allocated',
+                    ]);
+                }
+            }
+
+            $harvestPlan->available_quantity = max(0, (float) $harvestPlan->available_quantity - $qty);
+            $harvestPlan->status = $harvestPlan->available_quantity <= 0 ? 'fully_allocated' : 'partially_allocated';
+            $harvestPlan->save();
 
             $batch = $demand->collectiveBatch;
             if (!$batch) {
@@ -445,6 +586,12 @@ class FarmBridgeController extends Controller
             $batch->total_quantity += $qty;
             $batch->save();
 
+            if ($request->filled('match_recommendation_id')) {
+                MatchRecommendation::where('id', $request->match_recommendation_id)
+                    ->where('buyer_demand_id', $demand->id)
+                    ->update(['status' => 'selected']);
+            }
+
             return ['ok' => true, 'demand' => $demand];
         });
 
@@ -454,6 +601,89 @@ class FarmBridgeController extends Controller
 
         $demand = $result['demand'];
         return redirect()->back()->with('success', "Berhasil ikut kolektif {$qty} {$demand->commodity->unit}! Status langsung masuk ke SEDANG DIKEMAS (timer SLA 14 hari aktif).");
+    }
+
+    /**
+     * Petani membatalkan kontribusi kolektif secara manual sebelum barang dikirim
+     */
+    public function cancelContribution(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'collective'));
+
+        $request->validate([
+            'item_id' => 'required|exists:collective_batch_items,id',
+        ]);
+
+        $farmer = Auth::user();
+
+        $result = DB::transaction(function () use ($request, $farmer) {
+            $item = CollectiveBatchItem::with(['harvestPlan', 'collectiveBatch.buyerDemand.payment.refunds'])
+                ->where('id', $request->item_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($item->harvestPlan->farmer_id !== $farmer->id) {
+                return ['ok' => false, 'message' => 'Anda tidak dapat membatalkan pasokan milik petani lain.'];
+            }
+
+            if (!in_array($item->status, ['accepted', 'packing'])) {
+                return ['ok' => false, 'message' => 'Pasokan hanya dapat dibatalkan sebelum berstatus Sedang Dikirim.'];
+            }
+
+            $qty = (float) $item->accepted_quantity;
+            $item->status = 'cancelled';
+            $item->cancelled_at = now();
+            $item->save();
+
+            $harvestPlan = $item->harvestPlan;
+            $harvestPlan->available_quantity += $qty;
+            $harvestPlan->estimated_quantity = max((float) $harvestPlan->estimated_quantity, (float) $harvestPlan->available_quantity);
+            $hasActiveAllocations = $harvestPlan->collectiveBatchItems()
+                ->whereIn('status', ['accepted', 'packing', 'shipped', 'completed'])
+                ->exists();
+            $harvestPlan->status = $hasActiveAllocations ? 'partially_allocated' : 'published';
+            $harvestPlan->save();
+
+            $batch = $item->collectiveBatch;
+            $demand = $batch?->buyerDemand;
+            if ($demand) {
+                $demand->fulfilled_quantity = max(0, (float) $demand->fulfilled_quantity - $qty);
+                if ($demand->deadline_at && $demand->deadline_at->isPast() && $demand->fulfilled_quantity < $demand->required_quantity) {
+                    $demand->status = 'expired';
+                } elseif ($demand->fulfilled_quantity >= $demand->required_quantity) {
+                    $demand->status = 'fulfilled';
+                } elseif ($demand->fulfilled_quantity > 0) {
+                    $demand->status = 'partially_fulfilled';
+                } else {
+                    $demand->status = 'open';
+                }
+                $demand->save();
+
+                if ($batch) {
+                    $batch->total_quantity = max(0, (float) $batch->total_quantity - $qty);
+                    $batch->status = $demand->status === 'expired' ? 'expired' : ($demand->status === 'fulfilled' ? 'fulfilled' : 'collecting');
+                    $batch->save();
+                }
+
+                if ($demand->status === 'expired') {
+                    $unfulfilled = max(0, (float) $demand->required_quantity - (float) $demand->fulfilled_quantity);
+                    $this->reconcileDemandRefund($demand, $unfulfilled);
+                }
+            }
+
+            Agreement::where('collective_batch_item_id', $item->id)->update([
+                'status' => 'cancelled',
+                'notes' => 'Dibatalkan secara manual oleh petani sebelum pengiriman.',
+            ]);
+
+            return ['ok' => true, 'qty' => $qty];
+        });
+
+        if (!$result['ok']) {
+            return redirect()->back()->with('error', $result['message']);
+        }
+
+        return redirect()->back()->with('success', "Kontribusi pasokan sebesar {$result['qty']} berhasil dibatalkan dan kuota dikembalikan.");
     }
 
     /**
@@ -497,7 +727,7 @@ class FarmBridgeController extends Controller
         ]);
 
         $buyer = Auth::user();
-        $item = CollectiveBatchItem::with(['collectiveBatch.buyerDemand', 'harvestPlan.farmer'])->findOrFail($request->item_id);
+        $item = CollectiveBatchItem::with(['collectiveBatch.buyerDemand.payment', 'harvestPlan.farmer'])->findOrFail($request->item_id);
 
         if ($item->collectiveBatch->buyerDemand->buyer_id !== $buyer->id) {
             return redirect()->back()->with('error', 'Anda hanya dapat mengonfirmasi penerimaan untuk permintaan milik Anda sendiri.');
@@ -513,7 +743,7 @@ class FarmBridgeController extends Controller
 
             $gross = $item->accepted_quantity * $item->unit_price;
             FarmerPayout::create([
-                'payment_id' => null,
+                'payment_id' => $item->collectiveBatch->buyerDemand->payment?->id,
                 'collective_batch_item_id' => $item->id,
                 'order_item_id' => null,
                 'farmer_id' => $item->harvestPlan->farmer_id,
@@ -704,7 +934,7 @@ class FarmBridgeController extends Controller
 
         $buyer = Auth::user();
 
-        DB::transaction(function () use ($request, $buyer) {
+        $demand = DB::transaction(function () use ($request, $buyer) {
             $demand = BuyerDemand::create([
                 'buyer_id' => $buyer->id,
                 'commodity_id' => $request->commodity_id,
@@ -724,9 +954,444 @@ class FarmBridgeController extends Controller
                 'total_quantity' => 0,
                 'status' => 'collecting',
             ]);
+
+            Payment::create([
+                'buyer_demand_id' => $demand->id,
+                'order_id' => null,
+                'payment_reference' => 'PAY-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+                'amount' => (float) $request->required_quantity * (float) $request->buyer_price,
+                'payment_type' => 'collective',
+                'status' => 'paid',
+                'paid_at' => now(),
+            ]);
+
+            return $demand;
         });
 
-        return redirect()->back()->with('success', 'Permintaan pasokan kolektif berhasil dipasang! Petani sekarang dapat ikut berkontribusi.');
+        $this->computeMatchesForDemand($demand);
+
+        return redirect()->back()->with('success', 'Permintaan pasokan kolektif berhasil dipasang, pembayaran escrow tercatat, & Smart Match dihitung!');
+    }
+
+    /**
+     * Petani membuat Rencana Panen mandiri (CREATE HarvestPlan) & perbarui Smart Match
+     */
+    public function storeHarvestPlan(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'smart_matching'));
+
+        $request->validate([
+            'commodity_id' => 'nullable|required_without:commodity_name|exists:commodities,id',
+            'commodity_name' => 'nullable|required_without:commodity_id|string|max:100',
+            'commodity_unit' => 'nullable|string|max:30',
+            'estimated_quantity' => 'required|numeric|min:1',
+            'estimated_harvest_date' => 'required|date',
+            'grade' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        $farmer = Auth::user();
+        $commodity = $this->resolveOrCreateCommodity(
+            $request->input('commodity_id'),
+            $request->input('commodity_name'),
+            $request->input('commodity_unit', 'kg')
+        );
+
+        $plan = HarvestPlan::create([
+            'farmer_id' => $farmer->id,
+            'commodity_id' => $commodity->id,
+            'estimated_quantity' => $request->estimated_quantity,
+            'available_quantity' => $request->estimated_quantity,
+            'estimated_harvest_date' => $request->estimated_harvest_date,
+            'grade' => $request->grade ?? 'Grade A',
+            'notes' => $request->notes,
+            'status' => 'published',
+        ]);
+
+        BuyerDemand::where('commodity_id', $commodity->id)
+            ->whereIn('status', ['open', 'partially_fulfilled'])
+            ->where('deadline_at', '>', now())
+            ->each(fn (BuyerDemand $d) => $this->computeMatchesForDemand($d));
+
+        return redirect()->back()->with('success', "Rencana panen \"{$commodity->name}\" ({$plan->estimated_quantity} {$commodity->unit}) berhasil diterbitkan & dicocokkan dengan permintaan!");
+    }
+
+    /**
+     * Petani memperbarui Rencana Panen miliknya (UPDATE HarvestPlan)
+     */
+    public function updateHarvestPlan(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'smart_matching'));
+
+        $request->validate([
+            'harvest_plan_id' => 'required|exists:harvest_plans,id',
+            'commodity_id' => 'nullable|required_without:commodity_name|exists:commodities,id',
+            'commodity_name' => 'nullable|required_without:commodity_id|string|max:100',
+            'commodity_unit' => 'nullable|string|max:30',
+            'estimated_quantity' => 'required|numeric|min:1',
+            'available_quantity' => 'required|numeric|min:0',
+            'estimated_harvest_date' => 'required|date',
+            'grade' => 'nullable|string|max:50',
+            'notes' => 'nullable|string|max:500',
+            'status' => 'required|in:draft,published,partially_allocated,fully_allocated,harvested,cancelled',
+        ]);
+
+        $farmer = Auth::user();
+        $plan = HarvestPlan::findOrFail($request->harvest_plan_id);
+
+        if ($plan->farmer_id !== $farmer->id) {
+            return redirect()->back()->with('error', 'Anda tidak dapat mengubah rencana panen milik petani lain.');
+        }
+
+        $commodity = $this->resolveOrCreateCommodity(
+            $request->input('commodity_id'),
+            $request->input('commodity_name'),
+            $request->input('commodity_unit', 'kg')
+        );
+
+        $plan->update([
+            'commodity_id' => $commodity->id,
+            'estimated_quantity' => max((float) $request->estimated_quantity, (float) $request->available_quantity),
+            'available_quantity' => $request->available_quantity,
+            'estimated_harvest_date' => $request->estimated_harvest_date,
+            'grade' => $request->grade ?? 'Grade A',
+            'notes' => $request->notes,
+            'status' => $request->status,
+        ]);
+
+        BuyerDemand::where('commodity_id', $commodity->id)
+            ->whereIn('status', ['open', 'partially_fulfilled'])
+            ->where('deadline_at', '>', now())
+            ->each(fn (BuyerDemand $d) => $this->computeMatchesForDemand($d));
+
+        return redirect()->back()->with('success', "Rencana panen \"{$commodity->name}\" berhasil diperbarui!");
+    }
+
+    /**
+     * Petani menghapus Rencana Panen miliknya (DELETE HarvestPlan)
+     */
+    public function deleteHarvestPlan(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'smart_matching'));
+
+        $request->validate([
+            'harvest_plan_id' => 'required|exists:harvest_plans,id',
+        ]);
+
+        $farmer = Auth::user();
+        $plan = HarvestPlan::with('commodity')->findOrFail($request->harvest_plan_id);
+
+        if ($plan->farmer_id !== $farmer->id) {
+            return redirect()->back()->with('error', 'Anda tidak dapat menghapus rencana panen milik petani lain.');
+        }
+
+        if ($plan->collectiveBatchItems()->exists()) {
+            return redirect()->back()->with('error', 'Rencana panen ini sudah terhubung dengan riwayat pasokan kolektif. Ubah statusnya menjadi Dibatalkan (cancelled) saja.');
+        }
+
+        $name = $plan->commodity->name ?? 'Komoditas';
+        $plan->delete();
+
+        return redirect()->back()->with('success', "Rencana panen \"{$name}\" berhasil dihapus.");
+    }
+
+    /**
+     * Memicu generator Smart Matching untuk satu permintaan kolektif
+     */
+    public function generateMatches(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'smart_matching'));
+
+        $request->validate([
+            'demand_id' => 'required|exists:buyer_demands,id',
+        ]);
+
+        $user = Auth::user();
+        $demand = BuyerDemand::with('commodity')->findOrFail($request->demand_id);
+
+        if ($user->isBuyer() && $demand->buyer_id !== $user->id) {
+            return redirect()->back()->with('error', 'Anda hanya dapat menjalankan Smart Match untuk permintaan milik Anda sendiri.');
+        }
+
+        $rec = $this->computeMatchesForDemand($demand);
+        if (!$rec) {
+            return redirect()->back()->with('error', "Belum ditemukan rencana panen petani yang tersedia untuk komoditas {$demand->commodity->name}.");
+        }
+
+        return redirect()->back()->with('success', "Smart Match berhasil! Ditemukan {$rec->items()->count()} petani cocok (Skor {$rec->match_score}/100, Total {$rec->total_quantity} {$demand->commodity->unit}).");
+    }
+
+    /**
+     * Algoritma Smart Matching: mencocokkan BuyerDemand terbuka dengan HarvestPlan petani
+     */
+    private function computeMatchesForDemand(BuyerDemand $demand): ?MatchRecommendation
+    {
+        if (in_array($demand->status, ['expired', 'cancelled', 'fulfilled']) || ($demand->deadline_at && $demand->deadline_at->isPast())) {
+            return null;
+        }
+
+        $remainingNeeded = max(0, (float) $demand->required_quantity - (float) $demand->fulfilled_quantity);
+        if ($remainingNeeded <= 0) {
+            return null;
+        }
+
+        $plans = HarvestPlan::where('commodity_id', $demand->commodity_id)
+            ->where('available_quantity', '>', 0)
+            ->whereIn('status', ['published', 'partially_allocated'])
+            ->get();
+
+        // Hapus rekomendasi lama yang masih berstatus 'generated' agar selalu segar
+        MatchRecommendation::where('buyer_demand_id', $demand->id)
+            ->where('status', 'generated')
+            ->delete();
+
+        if ($plans->isEmpty()) {
+            return null;
+        }
+
+        $scoredPlans = $plans->map(function (HarvestPlan $plan) use ($demand, $remainingNeeded) {
+            $score = 50.0; // Cocok komoditas
+
+            if ($plan->estimated_harvest_date && $demand->needed_date) {
+                $harvestDate = \Carbon\Carbon::parse($plan->estimated_harvest_date);
+                $neededDate = \Carbon\Carbon::parse($demand->needed_date);
+                if ($harvestDate->lessThanOrEqualTo($neededDate)) {
+                    $score += 25.0;
+                } elseif ($harvestDate->diffInDays($neededDate) <= 7) {
+                    $score += 12.0;
+                }
+            }
+
+            $planGrade = Str::lower(trim((string) $plan->grade));
+            $reqGrade = Str::lower(trim((string) $demand->required_grade));
+            if ($reqGrade === '' || ($planGrade !== '' && (str_contains($planGrade, $reqGrade) || str_contains($reqGrade, $planGrade)))) {
+                $score += 15.0;
+            } else {
+                $score += 5.0;
+            }
+
+            $qtyBonus = min(10.0, round(((float) $plan->available_quantity / max(1.0, $remainingNeeded)) * 10.0, 2));
+            $score = min(100.0, round($score + $qtyBonus, 2));
+
+            return ['plan' => $plan, 'score' => $score];
+        })->sortByDesc('score')->values();
+
+        $allocatedItems = [];
+        $stillNeeded = $remainingNeeded;
+        $totalMatchedQty = 0.0;
+        $weightedScoreSum = 0.0;
+
+        foreach ($scoredPlans as $entry) {
+            if ($stillNeeded <= 0) {
+                break;
+            }
+            $plan = $entry['plan'];
+            $allocQty = min((float) $plan->available_quantity, $stillNeeded);
+            if ($allocQty <= 0) {
+                continue;
+            }
+            $allocatedItems[] = [
+                'harvest_plan_id' => $plan->id,
+                'matched_quantity' => $allocQty,
+                'match_score' => $entry['score'],
+            ];
+            $totalMatchedQty += $allocQty;
+            $weightedScoreSum += ($entry['score'] * $allocQty);
+            $stillNeeded -= $allocQty;
+        }
+
+        if (empty($allocatedItems) || $totalMatchedQty <= 0) {
+            return null;
+        }
+
+        $overallScore = round($weightedScoreSum / $totalMatchedQty, 2);
+
+        return DB::transaction(function () use ($demand, $overallScore, $totalMatchedQty, $allocatedItems) {
+            $rec = MatchRecommendation::create([
+                'buyer_demand_id' => $demand->id,
+                'match_score' => $overallScore,
+                'total_quantity' => $totalMatchedQty,
+                'status' => 'generated',
+                'generated_at' => now(),
+            ]);
+
+            foreach ($allocatedItems as $mi) {
+                MatchItem::create([
+                    'match_recommendation_id' => $rec->id,
+                    'harvest_plan_id' => $mi['harvest_plan_id'],
+                    'matched_quantity' => $mi['matched_quantity'],
+                    'match_score' => $mi['match_score'],
+                ]);
+            }
+
+            return $rec->load('items');
+        });
+    }
+
+    /**
+     * Pembeli membayar / mengunci dana kolektif untuk permintaan yang belum punya catatan Payment
+     */
+    public function payDemand(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'collective'));
+
+        $request->validate([
+            'demand_id' => 'required|exists:buyer_demands,id',
+        ]);
+
+        $buyer = Auth::user();
+        $result = DB::transaction(function () use ($request, $buyer) {
+            $demand = BuyerDemand::with(['commodity', 'payment'])
+                ->where('id', $request->demand_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($demand->buyer_id !== $buyer->id) {
+                return ['ok' => false, 'message' => 'Anda hanya dapat membayar permintaan kolektif milik Anda sendiri.'];
+            }
+
+            if ($demand->payment) {
+                return ['ok' => false, 'message' => 'Pembayaran untuk permintaan kolektif ini sudah tercatat.'];
+            }
+
+            $amount = (float) $demand->required_quantity * (float) $demand->buyer_price;
+            $payment = Payment::create([
+                'buyer_demand_id' => $demand->id,
+                'order_id' => null,
+                'payment_reference' => 'PAY-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+                'amount' => $amount,
+                'payment_type' => 'collective',
+                'status' => 'paid',
+                'paid_at' => now(),
+            ]);
+
+            return ['ok' => true, 'payment' => $payment];
+        });
+
+        if (!$result['ok']) {
+            return redirect()->back()->with('error', $result['message']);
+        }
+
+        $formatted = number_format($result['payment']->amount, 0, ',', '.');
+        return redirect()->back()->with('success', "Pembayaran escrow kolektif Rp {$formatted} berhasil dicatat ({$result['payment']->payment_reference}).");
+    }
+
+    /**
+     * Helper Simulasi Penutupan Deadline Collective Order (memajukan deadline_at ke masa lalu untuk uji refund)
+     */
+    public function simulateDemandDeadline(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'collective'));
+
+        $request->validate([
+            'demand_id' => 'required|exists:buyer_demands,id',
+        ]);
+
+        $user = Auth::user();
+        $demand = BuyerDemand::findOrFail($request->demand_id);
+
+        if ($demand->buyer_id !== $user->id && !$user->isAdmin()) {
+            return redirect()->back()->with('error', 'Anda tidak memiliki izin menutup deadline permintaan ini.');
+        }
+
+        $demand->deadline_at = now()->subMinute();
+        $demand->save();
+
+        return redirect()->back()->with('success', 'Simulasi deadline berakhir dijalankan! Permintaan ditutup dan sisa dana yang belum terpenuhi dihitung sebagai refund.');
+    }
+
+    /**
+     * Tutup semua permintaan kolektif yang melewati deadline_at & proses refund selisih yang tidak terpenuhi
+     */
+    private function closeExpiredDemandsAndProcessRefunds(): array
+    {
+        $closedDemands = [];
+
+        $candidates = BuyerDemand::with(['commodity', 'collectiveBatch', 'payment.refunds'])
+            ->where('deadline_at', '<=', now())
+            ->where(function ($q) {
+                $q->whereIn('status', ['open', 'partially_fulfilled'])
+                  ->orWhereHas('payment', fn ($pq) => $pq->where('status', 'paid'));
+            })
+            ->get();
+
+        foreach ($candidates as $candidate) {
+            DB::transaction(function () use ($candidate, &$closedDemands) {
+                $demand = BuyerDemand::with(['commodity', 'collectiveBatch', 'payment.refunds'])
+                    ->where('id', $candidate->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$demand || in_array($demand->status, ['cancelled'])) {
+                    return;
+                }
+
+                $unfulfilledQty = max(0, (float) $demand->required_quantity - (float) $demand->fulfilled_quantity);
+                $wasOpen = in_array($demand->status, ['open', 'partially_fulfilled']);
+
+                if ($unfulfilledQty <= 0) {
+                    if ($wasOpen) {
+                        $demand->status = 'fulfilled';
+                        $demand->save();
+                        if ($demand->collectiveBatch) {
+                            $demand->collectiveBatch->update(['status' => 'fulfilled']);
+                        }
+                    }
+                    return;
+                }
+
+                if ($wasOpen || $demand->status === 'fulfilled') {
+                    $demand->status = 'expired';
+                    $demand->save();
+                    if ($demand->collectiveBatch) {
+                        $demand->collectiveBatch->update(['status' => 'expired']);
+                    }
+                }
+
+                $createdRefund = $this->reconcileDemandRefund($demand, $unfulfilledQty);
+                if ($wasOpen || $createdRefund !== null) {
+                    $closedDemands[] = $demand->fresh(['commodity', 'payment.refunds']);
+                }
+            });
+        }
+
+        return $closedDemands;
+    }
+
+    /**
+     * Rekonsiliasi idempoten untuk memastikan nominal refund sesuai kuantitas yang tidak terpenuhi
+     */
+    private function reconcileDemandRefund(BuyerDemand $demand, float $unfulfilledQty): ?Refund
+    {
+        $payment = $demand->payment;
+        if (!$payment || $unfulfilledQty <= 0) {
+            return null;
+        }
+
+        $targetRefundTotal = round($unfulfilledQty * (float) $demand->buyer_price, 2);
+        $alreadyRefunded = round((float) $payment->refunds()
+            ->whereIn('status', ['pending', 'processing', 'completed'])
+            ->sum('amount'), 2);
+
+        $delta = round($targetRefundTotal - $alreadyRefunded, 2);
+        if ($delta <= 0) {
+            return null;
+        }
+
+        $unit = $demand->commodity->unit ?? 'kg';
+        $refund = Refund::create([
+            'payment_id' => $payment->id,
+            'refund_reference' => 'RFD-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+            'amount' => $delta,
+            'reason' => "Penutupan deadline kolektif ({$demand->commodity->name}): kekurangan " . number_format($unfulfilledQty, 0, ',', '.') . " {$unit} dari target " . number_format($demand->required_quantity, 0, ',', '.') . " {$unit}.",
+            'status' => 'completed',
+            'refunded_at' => now(),
+        ]);
+
+        $payment->status = ((float) $demand->fulfilled_quantity <= 0) ? 'refunded' : 'partially_refunded';
+        $payment->save();
+
+        return $refund;
     }
 
     /**

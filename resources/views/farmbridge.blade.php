@@ -15,7 +15,7 @@
         [x-cloak] { display: none !important; }
     </style>
 </head>
-<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col" x-data="{ activeTab: '{{ session('active_tab', 'marketplace') }}', buyModal: false, selectedProduct: null, buyQty: 10, deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'), contributeModal: false, selectedDemand: null, contributeQty: 50, newListingModal: false, editListingModal: false, selectedListing: null, editCommodityModal: false, selectedCommodity: null, newDemandModal: false }">
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col" x-data="{ activeTab: '{{ session('active_tab', 'marketplace') }}', buyModal: false, selectedProduct: null, buyQty: 10, deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'), contributeModal: false, selectedDemand: null, contributeQty: 50, newListingModal: false, editListingModal: false, selectedListing: null, editCommodityModal: false, selectedCommodity: null, newDemandModal: false, newHarvestPlanModal: false, editHarvestPlanModal: false, selectedHarvestPlan: null }">
 
     <!-- Top Announcement Bar -->
     <div class="bg-emerald-950 text-emerald-200 text-xs px-4 py-2 border-b border-emerald-900/50">
@@ -158,6 +158,19 @@
             </div>
         @endif
 
+        @if($currentRole === 'buyer' && isset($newlyClosedDemands) && count($newlyClosedDemands) > 0)
+            <div class="p-4 rounded-2xl bg-indigo-600 text-white shadow-lg flex items-center justify-between" x-data="{ show: true }" x-init="setTimeout(() => show = false, 5000)" x-show="show" x-transition>
+                <div class="flex items-center space-x-3">
+                    <span class="text-xl">💸</span>
+                    <div class="text-xs sm:text-sm">
+                        <strong class="block">Penutupan Deadline Kolektif &amp; Refund Otomatis:</strong>
+                        <span>{{ count($newlyClosedDemands) }} permintaan kolektif melewati batas waktu dan telah ditutup otomatis. Selisih dana yang tidak terpenuhi telah dikembalikan (refund).</span>
+                    </div>
+                </div>
+                <button @click="show = false" class="text-indigo-100 hover:text-white font-bold">&times;</button>
+            </div>
+        @endif
+
         @if($currentRole === 'farmer' && isset($slaWarningItems) && $slaWarningItems->count() > 0)
             <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-900 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-start space-x-3">
@@ -201,6 +214,11 @@
                             🤝 Permintaan Kolektif (Urun Pasok)
                         </button>
                     @endif
+                    @if(in_array($currentRole, ['farmer', 'buyer']))
+                        <button @click="activeTab = 'smart_matching'" :class="activeTab === 'smart_matching' ? 'bg-white text-emerald-900 shadow-lg' : 'bg-white/10 text-white hover:bg-white/20'" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition">
+                            {{ $currentRole === 'farmer' ? '🌱 Rencana Panen & Smart Match' : '✨ Smart Matching' }}
+                        </button>
+                    @endif
                     <button @click="activeTab = 'prices'" :class="activeTab === 'prices' ? 'bg-white text-emerald-900 shadow-lg' : 'bg-white/10 text-white hover:bg-white/20'" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition">
                         📊 Harga Acuan PIHPS
                     </button>
@@ -229,6 +247,12 @@
                     <button @click="activeTab = 'collective'" :class="activeTab === 'collective' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2 whitespace-nowrap">
                         <span>🤝 Collective Order (Partai Besar)</span>
                         <span class="ml-2 py-0.5 px-2 rounded-full text-xs bg-emerald-100 text-emerald-700 font-mono">{{ $demands->count() }}</span>
+                    </button>
+                @endif
+                @if(in_array($currentRole, ['farmer', 'buyer']))
+                    <button @click="activeTab = 'smart_matching'" :class="activeTab === 'smart_matching' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2 whitespace-nowrap">
+                        <span>{{ $currentRole === 'farmer' ? '🌱 Rencana Panen & Smart Match' : '✨ Smart Matching' }}</span>
+                        <span class="ml-2 py-0.5 px-2 rounded-full text-xs bg-teal-100 text-teal-700 font-mono">{{ isset($smartMatches) ? $smartMatches->count() : 0 }}</span>
                     </button>
                 @endif
                 <button @click="activeTab = 'prices'" :class="activeTab === 'prices' ? 'border-emerald-600 text-emerald-600 font-bold' : 'border-transparent text-slate-500 hover:text-slate-700'" class="py-4 px-1 border-b-2 text-sm transition flex items-center space-x-2 whitespace-nowrap">
@@ -547,9 +571,18 @@
                                     <span class="px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">
                                         Target: {{ $demand->required_grade ?? 'Grade A' }}
                                     </span>
-                                    <span class="px-2 py-0.5 rounded text-xs font-semibold {{ $demand->status === 'fulfilled' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold {{ $demand->status === 'fulfilled' ? 'bg-emerald-100 text-emerald-800' : ($demand->status === 'expired' ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800') }}">
                                         Status: {{ strtoupper($demand->status) }}
                                     </span>
+                                    @if($demand->payment)
+                                        <span class="px-2 py-0.5 rounded text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                            💳 {{ strtoupper($demand->payment->status) }} ({{ $demand->payment->payment_reference }})
+                                        </span>
+                                    @else
+                                        <span class="px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                                            Escrow Belum Dibayar
+                                        </span>
+                                    @endif
                                 </div>
 
                                 <h3 class="text-xl font-black text-slate-900 mb-1">
@@ -609,6 +642,10 @@
                                                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">
                                                                         ❌ DIBATALKAN OTOMATIS (Lewat 14 Hari)
                                                                     </span>
+                                                                @elseif($item->status === 'cancelled')
+                                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-200 text-slate-700 border border-slate-300">
+                                                                        DIBATALKAN PETANI
+                                                                    </span>
                                                                 @endif
                                                             </div>
                                                             <p class="text-[11px] text-slate-500 mt-1">
@@ -630,6 +667,13 @@
                                                                     <input type="hidden" name="item_id" value="{{ $item->id }}">
                                                                     <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
                                                                         🚚 Ubah ke Dikirim
+                                                                    </button>
+                                                                </form>
+                                                                <form action="{{ route('farmbridge.cancel-contribution') }}" method="POST" onsubmit="return confirm('Yakin membatalkan pasokan kolektif ini? Kuota permintaan akan dikembalikan.')">
+                                                                    @csrf
+                                                                    <input type="hidden" name="item_id" value="{{ $item->id }}">
+                                                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
+                                                                        ❌ Batalkan
                                                                     </button>
                                                                 </form>
                                                             @elseif($item->status === 'shipped' && $currentRole === 'buyer')
@@ -705,14 +749,34 @@
                                             <strong class="text-rose-600">{{ number_format($remaining, 0, ',', '.') }} {{ $demand->commodity->unit }}</strong>
                                         </div>
                                         <div class="flex justify-between">
-                                            <span>Batas Waktu:</span>
+                                            <span>Target Panen:</span>
                                             <strong class="text-slate-800">{{ \Carbon\Carbon::parse($demand->needed_date)->format('d M Y') }}</strong>
                                         </div>
+                                        <div class="flex justify-between">
+                                            <span>Deadline Kolektif:</span>
+                                            <strong class="{{ $demand->deadline_at && $demand->deadline_at->isPast() ? 'text-rose-600' : 'text-slate-800' }}">
+                                                {{ $demand->deadline_at ? $demand->deadline_at->format('d M Y, H:i') : '-' }}
+                                            </strong>
+                                        </div>
                                     </div>
+
+                                    @if($demand->payment && $demand->payment->refunds->count() > 0)
+                                        @php
+                                            $totalDemandRefund = $demand->payment->refunds->sum('amount');
+                                        @endphp
+                                        <div class="mt-3 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900">
+                                            <strong class="block">💸 Refund Otomatis Diterbitkan:</strong>
+                                            <span>Rp {{ number_format($totalDemandRefund, 0, ',', '.') }} ({{ $demand->payment->refunds->first()->refund_reference }})</span>
+                                        </div>
+                                    @endif
                                 </div>
 
-                                <div class="mt-4 pt-3 border-t border-slate-200">
-                                    @if($remaining <= 0)
+                                <div class="mt-4 pt-3 border-t border-slate-200 space-y-2">
+                                    @if($demand->status === 'expired' || ($demand->deadline_at && $demand->deadline_at->isPast() && $remaining > 0))
+                                        <button disabled class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-slate-200 text-slate-600 cursor-not-allowed">
+                                            ⏰ Deadline Berakhir (Ditutup)
+                                        </button>
+                                    @elseif($remaining <= 0 || $demand->status === 'fulfilled')
                                         <button disabled class="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-slate-200 text-slate-500 cursor-not-allowed">
                                             ✅ Kuota Terpenuhi
                                         </button>
@@ -729,6 +793,35 @@
                                             Khusus akun <strong>Petani</strong> untuk mengajukan pasokan panen.
                                         </div>
                                     @endif
+
+                                    @if($currentRole === 'buyer' && $currentUser && $demand->buyer_id === $currentUser->id)
+                                        @if(in_array($demand->status, ['open', 'partially_fulfilled']) && $remaining > 0)
+                                            <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
+                                                @csrf
+                                                <input type="hidden" name="demand_id" value="{{ $demand->id }}">
+                                                <button type="submit" class="w-full py-1.5 px-3 rounded-xl font-bold text-[10px] bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 transition">
+                                                    ✨ Cari Petani Cocok (Smart Match)
+                                                </button>
+                                            </form>
+                                        @endif
+                                        @if(!$demand->payment && in_array($demand->status, ['open', 'partially_fulfilled']))
+                                            <form action="{{ route('farmbridge.pay-demand') }}" method="POST">
+                                                @csrf
+                                                <input type="hidden" name="demand_id" value="{{ $demand->id }}">
+                                                <button type="submit" class="w-full py-2 px-3 rounded-xl font-bold text-[11px] bg-blue-600 hover:bg-blue-700 text-white transition">
+                                                    💳 Bayar Escrow Kolektif
+                                                </button>
+                                            </form>
+                                        @elseif($demand->payment && in_array($demand->status, ['open', 'partially_fulfilled']))
+                                            <form action="{{ route('farmbridge.simulate-deadline') }}" method="POST">
+                                                @csrf
+                                                <input type="hidden" name="demand_id" value="{{ $demand->id }}">
+                                                <button type="submit" class="w-full py-1.5 px-3 rounded-xl font-bold text-[10px] bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 transition">
+                                                    ⏱️ Simulasi Deadline Berakhir (Hitung Refund)
+                                                </button>
+                                            </form>
+                                        @endif
+                                    @endif
                                 </div>
                             </div>
 
@@ -741,6 +834,170 @@
                 @endforelse
             </div>
         </div>
+        @endif
+
+        @if(in_array($currentRole, ['farmer', 'buyer']))
+            <!-- ========================================== -->
+            <!-- TAB BARU: RENCANA PANEN & SMART MATCHING   -->
+            <!-- ========================================== -->
+            <div x-show="activeTab === 'smart_matching'" x-transition class="space-y-8">
+                @if($currentRole === 'farmer')
+                    <!-- Bagian A: Rencana Panen Mandiri Petani (CRUD Harvest Plans) -->
+                    <div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                            <div>
+                                <h2 class="text-2xl font-black text-slate-900 tracking-tight">Rencana Panen Saya (`harvest_plans`)</h2>
+                                <p class="text-xs sm:text-sm text-slate-500">
+                                    Catat proyeksi hasil panen Anda agar sistem Smart Matching otomatis mencocokkannya dengan permintaan kolektif pembeli.
+                                </p>
+                            </div>
+                            <button type="button" @click="newHarvestPlanModal = true" class="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow transition">
+                                <span>+ Tambah Rencana Panen</span>
+                            </button>
+                        </div>
+
+                        @if(isset($myHarvestPlans) && $myHarvestPlans->count() > 0)
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                                @foreach($myHarvestPlans as $plan)
+                                    <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+                                        <div>
+                                            <div class="flex items-center justify-between gap-2 mb-2">
+                                                <span class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800">
+                                                    {{ $plan->commodity->name ?? 'Komoditas' }}
+                                                </span>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 uppercase">
+                                                    {{ strtoupper($plan->status) }}
+                                                </span>
+                                            </div>
+                                            <div class="text-lg font-black text-slate-900">
+                                                Sisa Kapasitas: {{ number_format($plan->available_quantity, 0, ',', '.') }} / {{ number_format($plan->estimated_quantity, 0, ',', '.') }} {{ $plan->commodity->unit ?? 'kg' }}
+                                            </div>
+                                            <div class="text-xs text-slate-500 mt-1 space-y-0.5">
+                                                <div>Perkiraan Panen: <strong>{{ optional($plan->estimated_harvest_date)->format('d M Y') }}</strong></div>
+                                                <div>Grade: <strong>{{ $plan->grade ?? 'Grade A' }}</strong></div>
+                                                @if($plan->notes)
+                                                    <p class="text-slate-500 line-clamp-2 pt-1">{{ $plan->notes }}</p>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100">
+                                            <button type="button" @click="selectedHarvestPlan = {{ $plan->toJson() }}; editHarvestPlanModal = true" class="py-2 px-3 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-600 text-white transition">
+                                                ✏️ Edit
+                                            </button>
+                                            <form action="{{ route('farmbridge.harvest-plans.delete') }}" method="POST" onsubmit="return confirm('Hapus rencana panen ini?')">
+                                                @csrf
+                                                <input type="hidden" name="harvest_plan_id" value="{{ $plan->id }}">
+                                                <button type="submit" class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-rose-500 hover:bg-rose-600 text-white transition">
+                                                    🗑️ Hapus
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="p-10 text-center bg-white rounded-3xl border border-slate-200 text-slate-500 text-sm">
+                                Belum ada rencana panen. Tambahkan rencana panen pertama Anda agar muncul di Smart Matching!
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
+                <!-- Bagian B: Rekomendasi Smart Matching (`match_recommendations` & `match_items`) -->
+                <div>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                        <div>
+                            <h2 class="text-2xl font-black text-slate-900 tracking-tight">Rekomendasi Smart Matching</h2>
+                            <p class="text-xs sm:text-sm text-slate-500">
+                                {{ $currentRole === 'farmer'
+                                    ? 'Permintaan kolektif pembeli yang cocok dengan rencana panen Anda berdasarkan komoditas, tanggal panen, mutu grade, dan kuantitas.'
+                                    : 'Daftar petani yang rencana panennya paling sesuai untuk memenuhi permintaan kolektif Anda.' }}
+                            </p>
+                        </div>
+                    </div>
+
+                    @if(isset($smartMatches) && $smartMatches->count() > 0)
+                        <div class="space-y-4">
+                            @foreach($smartMatches as $rec)
+                                @php
+                                    $md = $rec->buyerDemand;
+                                    $unit = $md?->commodity?->unit ?? 'kg';
+                                    $rem = $md ? max(0, (float) $md->required_quantity - (float) $md->fulfilled_quantity) : 0;
+                                @endphp
+                                <div class="bg-white rounded-3xl border border-teal-200 p-6 shadow-sm space-y-4">
+                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                        <div>
+                                            <div class="flex flex-wrap items-center gap-2 mb-1">
+                                                <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-teal-100 text-teal-900">
+                                                    ✨ Skor Kecocokan: {{ number_format($rec->match_score, 1) }}/100
+                                                </span>
+                                                <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 uppercase">
+                                                    Status: {{ strtoupper($rec->status) }}
+                                                </span>
+                                                <span class="text-[11px] text-slate-400">
+                                                    Dihitung: {{ optional($rec->generated_at)->format('d M Y, H:i') }}
+                                                </span>
+                                            </div>
+                                            <h3 class="text-base font-black text-slate-900">
+                                                {{ $md?->commodity?->name ?? 'Komoditas' }} — Target {{ number_format($md?->required_quantity ?? 0, 0, ',', '.') }} {{ $unit }} (Sisa {{ number_format($rem, 0, ',', '.') }} {{ $unit }})
+                                            </h3>
+                                            <p class="text-xs text-slate-500">
+                                                Pembeli: <strong>{{ $md?->buyer?->name ?? 'Pembeli' }}</strong> • Harga: <strong class="text-emerald-700">Rp {{ number_format($md?->buyer_price ?? 0, 0, ',', '.') }}/{{ $unit }}</strong>
+                                            </p>
+                                        </div>
+
+                                        @if($currentRole === 'buyer' && $md && in_array($md->status, ['open', 'partially_fulfilled']) && $rem > 0)
+                                            <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
+                                                @csrf
+                                                <input type="hidden" name="demand_id" value="{{ $md->id }}">
+                                                <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white transition">
+                                                    🔄 Hitung Ulang Smart Match
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </div>
+
+                                    <div class="space-y-2">
+                                        @foreach($rec->items as $mi)
+                                            @php
+                                                $hp = $mi->harvestPlan;
+                                                $canTakeMatch = $currentRole === 'farmer' && $md && $rem > 0 && in_array($md->status, ['open', 'partially_fulfilled']) && !($md->deadline_at && $md->deadline_at->isPast()) && (float) ($hp?->available_quantity ?? 0) > 0;
+                                                $takeQty = min((float) $mi->matched_quantity, $rem, (float) ($hp?->available_quantity ?? 0));
+                                            @endphp
+                                            <div class="p-3.5 rounded-2xl bg-teal-50/60 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                                                <div>
+                                                    <span class="font-bold text-slate-900">🌾 {{ $hp?->farmer?->name ?? 'Petani' }}</span>
+                                                    <span class="text-slate-600">• Rencana Panen #{{ $hp?->id }} ({{ $hp?->grade ?? 'Grade A' }}, Panen {{ optional($hp?->estimated_harvest_date)->format('d M Y') }})</span>
+                                                    <div class="text-teal-800 font-semibold mt-0.5">
+                                                        Kuantitas Cocok: <strong>{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong> • Skor Item: {{ number_format($mi->match_score, 1) }}/100
+                                                    </div>
+                                                </div>
+                                                @if($canTakeMatch && $takeQty >= 1)
+                                                    <form action="{{ route('farmbridge.contribute') }}" method="POST">
+                                                        @csrf
+                                                        <input type="hidden" name="_tab" value="smart_matching">
+                                                        <input type="hidden" name="demand_id" value="{{ $md->id }}">
+                                                        <input type="hidden" name="harvest_plan_id" value="{{ $hp->id }}">
+                                                        <input type="hidden" name="match_recommendation_id" value="{{ $rec->id }}">
+                                                        <input type="hidden" name="contributed_quantity" value="{{ $takeQty }}">
+                                                        <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+                                                            ⚡ Pasok {{ number_format($takeQty, 0, ',', '.') }} {{ $unit }} Sekarang
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="p-10 text-center bg-white rounded-3xl border border-slate-200 text-slate-500 text-sm">
+                            Belum ada hasil Smart Matching saat ini. {{ $currentRole === 'buyer' ? 'Klik "Cari Petani Cocok (Smart Match)" pada permintaan kolektif terbuka untuk menghasilkan rekomendasi.' : 'Terbitkan Rencana Panen agar sistem mencocokkan Anda dengan permintaan pembeli.' }}
+                        </div>
+                    @endif
+                </div>
+            </div>
         @endif
 
         <!-- ========================================== -->
@@ -898,6 +1155,11 @@
                                                             };
                                                         @endphp
                                                         <span class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{{ $ordStatusLabel }}</span>
+                                                        @if($ord->payment)
+                                                            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                                                💳 {{ $ord->payment->payment_reference }} ({{ strtoupper($ord->payment->status) }})
+                                                            </span>
+                                                        @endif
                                                     </div>
                                                     <div class="text-xs text-slate-500 mt-1">
                                                         Alamat Pengiriman: {{ $ord->delivery_address }}
@@ -960,6 +1222,124 @@
                                 <p class="text-xs text-slate-400 py-4 text-center">Belum ada riwayat pesanan yang dibuat.</p>
                             @endif
                         </div>
+
+                        <!-- Kartu 3: Ringkasan Pembayaran & Refund Otomatis Pembeli -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-base font-bold text-slate-900">Riwayat Pembayaran &amp; Refund Otomatis</h3>
+                                    <p class="text-xs text-slate-500">Pembayaran (`payments`) dicatat saat order/kolektif dibuat. Jika deadline kolektif berakhir dengan kekurangan kuota, refund (`refunds`) otomatis diterbitkan.</p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                                    <span class="text-[11px] font-bold uppercase text-slate-500 block">Total Pembayaran Tercatat</span>
+                                    <span class="text-xl font-black text-slate-900">
+                                        Rp {{ number_format(isset($myPayments) ? $myPayments->sum('amount') : 0, 0, ',', '.') }}
+                                    </span>
+                                    <span class="text-[11px] text-slate-500 block mt-0.5">{{ isset($myPayments) ? $myPayments->count() : 0 }} transaksi pembayaran</span>
+                                </div>
+                                <div class="p-4 rounded-2xl bg-indigo-50 border border-indigo-200">
+                                    <span class="text-[11px] font-bold uppercase text-indigo-700 block">Total Dana Refund Diterima</span>
+                                    <span class="text-xl font-black text-indigo-900">
+                                        Rp {{ number_format(isset($myRefunds) ? $myRefunds->sum('amount') : 0, 0, ',', '.') }}
+                                    </span>
+                                    <span class="text-[11px] text-indigo-700 block mt-0.5">{{ isset($myRefunds) ? $myRefunds->count() : 0 }} pengembalian dana kolektif</span>
+                                </div>
+                            </div>
+
+                            @if(isset($myRefunds) && $myRefunds->count() > 0)
+                                <div>
+                                    <h4 class="text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2">Rincian Refund (`refunds`):</h4>
+                                    <div class="space-y-2">
+                                        @foreach($myRefunds as $ref)
+                                            <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                                <div>
+                                                    <span class="font-mono font-bold text-indigo-900">{{ $ref->refund_reference }}</span>
+                                                    <span class="ml-2 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">{{ strtoupper($ref->status) }}</span>
+                                                    <p class="text-slate-600 mt-1">{{ $ref->reason }}</p>
+                                                </div>
+                                                <div class="text-right shrink-0">
+                                                    <span class="text-sm font-black text-indigo-900">+ Rp {{ number_format($ref->amount, 0, ',', '.') }}</span>
+                                                    <span class="block text-[10px] text-slate-500">{{ optional($ref->refunded_at)->format('d M Y, H:i') }}</span>
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if(isset($myPayments) && $myPayments->count() > 0)
+                                <div>
+                                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">Rincian Pembayaran (`payments`):</h4>
+                                    <div class="divide-y divide-slate-100 text-xs">
+                                        @foreach($myPayments as $pay)
+                                            <div class="py-2.5 flex items-center justify-between gap-3">
+                                                <div>
+                                                    <span class="font-mono font-bold text-slate-900">{{ $pay->payment_reference }}</span>
+                                                    <span class="ml-2 px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">{{ $pay->payment_type }}</span>
+                                                    <span class="ml-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">{{ $pay->status }}</span>
+                                                    <div class="text-slate-500 mt-0.5">
+                                                        @if($pay->buyerDemand)
+                                                            Kolektif: {{ $pay->buyerDemand->commodity->name ?? 'Komoditas' }}
+                                                        @elseif($pay->order)
+                                                            Order: {{ $pay->order->order_code }}
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                                <div class="text-right shrink-0">
+                                                    <strong class="text-slate-900">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
+                                                    <span class="block text-[10px] text-slate-400">{{ optional($pay->paid_at)->format('d M Y, H:i') }}</span>
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-2 text-center">Belum ada catatan pembayaran yang terekam.</p>
+                            @endif
+                        </div>
+
+                        <!-- Kartu 4: Rincian Kesepakatan Pasokan Kolektif (`agreements`) -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <h3 class="text-base font-bold text-slate-900 mb-1">Kesepakatan Pasokan Kolektif (`agreements`)</h3>
+                            <p class="text-xs text-slate-500 mb-4">Dokumen kesepakatan antara Anda dengan petani pemasok pada setiap kontribusi kolektif.</p>
+                            @if(isset($myAgreements) && $myAgreements->count() > 0)
+                                <div class="divide-y divide-slate-100 text-xs">
+                                    @foreach($myAgreements as $agr)
+                                        @php
+                                            $cbi = $agr->collectiveBatchItem;
+                                            $dem = $cbi?->collectiveBatch?->buyerDemand;
+                                        @endphp
+                                        <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span class="font-mono font-bold text-slate-800">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }}</span>
+                                                    <span class="font-bold text-slate-900">{{ $dem?->commodity?->name ?? 'Komoditas' }}</span>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ $agr->status === 'completed' ? 'bg-emerald-100 text-emerald-800' : ($agr->status === 'cancelled' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800') }}">
+                                                        {{ strtoupper($agr->status) }}
+                                                    </span>
+                                                </div>
+                                                <div class="text-slate-500 mt-1">
+                                                    Petani: <strong>{{ $cbi?->harvestPlan?->farmer?->name ?? 'Petani' }}</strong> •
+                                                    Kuantitas: <strong>{{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }}</strong> •
+                                                    Dikonfirmasi: {{ optional($agr->confirmed_at)->format('d M Y, H:i') }}
+                                                </div>
+                                                @if($agr->notes)
+                                                    <p class="text-slate-400 mt-0.5">{{ $agr->notes }}</p>
+                                                @endif
+                                            </div>
+                                            <div class="sm:text-right shrink-0">
+                                                <strong class="text-sm text-slate-900">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-4 text-center">Belum ada kesepakatan kolektif yang tercatat.</p>
+                            @endif
+                        </div>
                     </div>
                 @elseif($currentRole === 'farmer')
                     <div class="space-y-6">
@@ -992,6 +1372,10 @@
                                                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
                                                             ❌ Dibatalkan Otomatis (&gt;14 Hari)
                                                         </span>
+                                                    @elseif($c->status === 'cancelled')
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300">
+                                                            Dibatalkan Petani
+                                                        </span>
                                                     @endif
                                                 </div>
                                                 <p class="text-xs text-slate-500 mt-1">Batch Code: {{ $c->collectiveBatch->batch_code ?? '-' }} • Harga: Rp {{ number_format($c->unit_price, 0, ',', '.') }}/{{ $c->collectiveBatch->buyerDemand->commodity->unit ?? 'kg' }}</p>
@@ -1005,7 +1389,7 @@
                                             <div class="flex flex-col sm:items-end gap-2">
                                                 <div class="sm:text-right">
                                                     <span class="text-xs text-slate-400 block">Total Hak Pembayaran</span>
-                                                    <span class="text-base font-extrabold {{ $c->status === 'auto_cancelled' ? 'text-slate-400 line-through' : 'text-emerald-700' }}">Rp {{ number_format($c->contributed_quantity * $c->unit_price, 0, ',', '.') }}</span>
+                                                    <span class="text-base font-extrabold {{ in_array($c->status, ['auto_cancelled', 'cancelled']) ? 'text-slate-400 line-through' : 'text-emerald-700' }}">Rp {{ number_format($c->contributed_quantity * $c->unit_price, 0, ',', '.') }}</span>
                                                 </div>
                                                 <div class="flex items-center gap-2">
                                                     @if(in_array($c->status, ['accepted', 'packing']))
@@ -1015,6 +1399,14 @@
                                                             <input type="hidden" name="_tab" value="my_activity">
                                                             <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition">
                                                                 🚚 Ubah ke Dikirim
+                                                            </button>
+                                                        </form>
+                                                        <form action="{{ route('farmbridge.cancel-contribution') }}" method="POST" onsubmit="return confirm('Yakin membatalkan pasokan kolektif ini?')">
+                                                            @csrf
+                                                            <input type="hidden" name="item_id" value="{{ $c->id }}">
+                                                            <input type="hidden" name="_tab" value="my_activity">
+                                                            <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
+                                                                ❌ Batalkan
                                                             </button>
                                                         </form>
                                                     @endif
@@ -1066,6 +1458,46 @@
                                     <p class="text-xs text-emerald-300/70 py-2">Belum ada pencairan dana yang selesai.</p>
                                 @endforelse
                             </div>
+                        </div>
+
+                        <!-- Kartu 3: Rincian Kesepakatan Pasokan Petani (`agreements`) -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                            <h3 class="text-base font-bold text-slate-900 mb-1">Kesepakatan Pasokan Kolektif Saya (`agreements`)</h3>
+                            <p class="text-xs text-slate-500 mb-4">Catatan resmi kesepakatan kuantitas, harga, dan status pada tiap pasokan kolektif Anda.</p>
+                            @if(isset($myAgreements) && $myAgreements->count() > 0)
+                                <div class="divide-y divide-slate-100 text-xs">
+                                    @foreach($myAgreements as $agr)
+                                        @php
+                                            $cbi = $agr->collectiveBatchItem;
+                                            $dem = $cbi?->collectiveBatch?->buyerDemand;
+                                        @endphp
+                                        <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span class="font-mono font-bold text-slate-800">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }}</span>
+                                                    <span class="font-bold text-slate-900">{{ $dem?->commodity?->name ?? 'Komoditas' }}</span>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase {{ $agr->status === 'completed' ? 'bg-emerald-100 text-emerald-800' : ($agr->status === 'cancelled' ? 'bg-rose-100 text-rose-800' : 'bg-blue-100 text-blue-800') }}">
+                                                        {{ strtoupper($agr->status) }}
+                                                    </span>
+                                                </div>
+                                                <div class="text-slate-500 mt-1">
+                                                    Pembeli: <strong>{{ $dem?->buyer?->name ?? 'Pembeli' }}</strong> •
+                                                    Kuantitas: <strong>{{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }}</strong> •
+                                                    Dikonfirmasi: {{ optional($agr->confirmed_at)->format('d M Y, H:i') }}
+                                                </div>
+                                                @if($agr->notes)
+                                                    <p class="text-slate-400 mt-0.5">{{ $agr->notes }}</p>
+                                                @endif
+                                            </div>
+                                            <div class="sm:text-right shrink-0">
+                                                <strong class="text-sm text-emerald-700">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-slate-400 py-4 text-center">Belum ada kesepakatan kolektif yang tercatat.</p>
+                            @endif
                         </div>
                     </div>
                 @elseif($currentRole === 'admin')
@@ -1205,6 +1637,35 @@
                                         </div>
                                     @else
                                         <p class="text-xs text-slate-400 py-4 text-center">Belum ada data pencairan dana.</p>
+                                    @endif
+                                </div>
+
+                                <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                                    <h3 class="text-base font-bold text-slate-900 mb-2">Monitoring Pembayaran &amp; Refund (`payments` / `refunds`)</h3>
+                                    <div class="grid grid-cols-2 gap-3 mb-3 text-xs">
+                                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                            <span class="text-slate-500 block">Total Pembayaran</span>
+                                            <strong class="text-sm text-slate-900">Rp {{ number_format($adminStats['total_payments_value'] ?? 0, 0, ',', '.') }}</strong>
+                                        </div>
+                                        <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                                            <span class="text-indigo-700 block">Total Refund Kolektif</span>
+                                            <strong class="text-sm text-indigo-900">Rp {{ number_format($adminStats['total_refunds_value'] ?? 0, 0, ',', '.') }}</strong>
+                                        </div>
+                                    </div>
+                                    @if(!empty($adminStats['recent_refunds']) && $adminStats['recent_refunds']->count() > 0)
+                                        <div class="divide-y divide-slate-100 text-xs">
+                                            @foreach($adminStats['recent_refunds'] as $rf)
+                                                <div class="py-2 flex items-center justify-between gap-2">
+                                                    <div>
+                                                        <strong class="font-mono text-indigo-900">{{ $rf->refund_reference }}</strong>
+                                                        <span class="text-slate-500 ml-1">{{ $rf->payment->buyerDemand->buyer->name ?? 'Pembeli' }}</span>
+                                                    </div>
+                                                    <strong class="text-indigo-700">Rp {{ number_format($rf->amount, 0, ',', '.') }}</strong>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <p class="text-xs text-slate-400 py-2 text-center">Belum ada data refund kolektif.</p>
                                     @endif
                                 </div>
 
@@ -1594,6 +2055,130 @@
                         <div class="mt-6 flex items-center justify-end space-x-3">
                             <button type="button" @click="editCommodityModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
                             <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm">Simpan Komoditas</button>
+                        </div>
+                    </form>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 7: PETANI TAMBAH RENCANA PANEN       -->
+    <!-- ========================================== -->
+    <div x-show="newHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="newHarvestPlanModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                <h3 class="text-lg font-black text-slate-900 mb-1">Tambah Rencana Panen</h3>
+                <p class="text-xs text-slate-500 mb-4">Catat estimasi hasil panen Anda agar sistem Smart Matching mencocokkannya dengan permintaan kolektif.</p>
+
+                <form action="{{ route('farmbridge.harvest-plans.store') }}" method="POST">
+                    @csrf
+                    <div class="space-y-4">
+                        <div class="grid grid-cols-3 gap-3">
+                            <div class="col-span-2">
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Nama Komoditas</label>
+                                <input type="text" name="commodity_name" list="commodity_suggestions" placeholder="Misal: Cabai Merah Keriting" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Satuan</label>
+                                <input type="text" name="commodity_unit" value="kg" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Estimasi Kuantitas</label>
+                                <input type="number" name="estimated_quantity" placeholder="300" min="1" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Perkiraan Tanggal Panen</label>
+                                <input type="date" name="estimated_harvest_date" value="{{ now()->addDays(5)->toDateString() }}" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none" required>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Target Grade</label>
+                            <input type="text" name="grade" value="Grade A" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Catatan Kebun</label>
+                            <textarea name="notes" rows="2" placeholder="Informasi lokasi blok, kondisi tanaman, dll..." class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+                        </div>
+                    </div>
+                    <div class="mt-6 flex items-center justify-end space-x-3">
+                        <button type="button" @click="newHarvestPlanModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
+                        <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm">Terbitkan Rencana Panen</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- MODAL 8: PETANI EDIT RENCANA PANEN         -->
+    <!-- ========================================== -->
+    <div x-show="editHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div @click="editHarvestPlanModal = false" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"></div>
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen">&#8203;</span>
+            <div class="inline-block align-bottom bg-white rounded-3xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full p-6 sm:p-8">
+                <h3 class="text-lg font-black text-slate-900 mb-1">Edit Rencana Panen</h3>
+                <p class="text-xs text-slate-500 mb-4">Perbarui estimasi, sisa kapasitas, tanggal panen, atau status alokasi.</p>
+
+                <template x-if="selectedHarvestPlan">
+                    <form action="{{ route('farmbridge.harvest-plans.update') }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="harvest_plan_id" :value="selectedHarvestPlan.id">
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-3 gap-3">
+                                <div class="col-span-2">
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Nama Komoditas</label>
+                                    <input type="text" name="commodity_name" list="commodity_suggestions" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.name : ''" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Satuan</label>
+                                    <input type="text" name="commodity_unit" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.unit : 'kg'" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Estimasi Total</label>
+                                    <input type="number" name="estimated_quantity" :value="selectedHarvestPlan.estimated_quantity" min="1" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Sisa Tersedia</label>
+                                    <input type="number" name="available_quantity" :value="selectedHarvestPlan.available_quantity" min="0" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Tanggal Panen</label>
+                                    <input type="date" name="estimated_harvest_date" :value="(selectedHarvestPlan.estimated_harvest_date || '').slice(0, 10)" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Status</label>
+                                    <select name="status" :value="selectedHarvestPlan.status" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" required>
+                                        <option value="published">PUBLISHED (Tersedia)</option>
+                                        <option value="partially_allocated">PARTIALLY ALLOCATED</option>
+                                        <option value="fully_allocated">FULLY ALLOCATED</option>
+                                        <option value="harvested">HARVESTED</option>
+                                        <option value="draft">DRAFT</option>
+                                        <option value="cancelled">CANCELLED</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Grade</label>
+                                <input type="text" name="grade" :value="selectedHarvestPlan.grade" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Catatan</label>
+                                <textarea name="notes" rows="2" class="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-900" x-text="selectedHarvestPlan.notes"></textarea>
+                            </div>
+                        </div>
+                        <div class="mt-6 flex items-center justify-end space-x-3">
+                            <button type="button" @click="editHarvestPlanModal = false" class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">Batal</button>
+                            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 shadow-sm">Simpan Rencana Panen</button>
                         </div>
                     </form>
                 </template>
