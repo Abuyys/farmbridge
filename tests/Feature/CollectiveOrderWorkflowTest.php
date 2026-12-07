@@ -17,6 +17,8 @@ use App\Models\ProductListing;
 use App\Models\Refund;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 class CollectiveOrderWorkflowTest extends TestCase
@@ -162,7 +164,8 @@ class CollectiveOrderWorkflowTest extends TestCase
         $budiView->assertStatus(200);
         $budiView->assertSee($budiProduct->title);
         $budiView->assertDontSee($sitiProduct->title);
-        $budiView->assertDontSee('Beli Sekarang');
+        $budiView->assertDontSee('Beli Langsung');
+        $budiView->assertDontSee('+ Keranjang');
 
         $orderCountBefore = Order::count();
         $this->actingAs($budi)->post(route('farmbridge.buy'), [
@@ -233,7 +236,8 @@ class CollectiveOrderWorkflowTest extends TestCase
         $buyerView->assertStatus(200);
         $buyerView->assertSee($budiProduct->title);
         $buyerView->assertSee($sitiProduct->title);
-        $buyerView->assertSee('Beli Sekarang');
+        $buyerView->assertSee('Beli Langsung');
+        $buyerView->assertSee('+ Keranjang');
     }
 
     public function test_admin_can_manage_commodities_prices_and_monitor_platform(): void
@@ -506,7 +510,7 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertNotNull($colPayment);
         $this->assertEquals('collective', $colPayment->payment_type);
         $this->assertEquals('paid', $colPayment->status);
-        $this->assertEquals(200 * 20000, (float) $colPayment->amount);
+        $this->assertEquals(200 * (float) $demand->buyer_price, (float) $colPayment->amount);
 
         $this->actingAs($budi)->post(route('farmbridge.contribute'), [
             'demand_id' => $demand->id,
@@ -528,18 +532,20 @@ class CollectiveOrderWorkflowTest extends TestCase
         $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
         $commodity = Commodity::where('is_active', true)->firstOrFail();
 
-        // Pembeli buat permintaan 1000 kg @ Rp10.000 -> Payment Rp10.000.000
+        // Pembeli buat permintaan 1000 kg (harga otomatis sistem = Acuan Pasar + Ongkir)
         $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
             'commodity_id' => $commodity->id,
             'required_quantity' => 1000,
-            'buyer_price' => 10000,
             'needed_date' => now()->addDays(10)->toDateString(),
             'delivery_location' => 'Gudang Nusantara Bandung',
         ])->assertSessionHas('success');
 
         $demand = BuyerDemand::latest('id')->firstOrFail();
+        $unitPrice = (float) $demand->buyer_price;
+        $this->assertGreaterThan(0, $unitPrice);
+
         $payment = Payment::where('buyer_demand_id', $demand->id)->firstOrFail();
-        $this->assertEquals(10000000, (float) $payment->amount);
+        $this->assertEquals(1000 * $unitPrice, (float) $payment->amount);
 
         // Petani berkontribusi 600 kg (kurang 400 kg)
         $this->actingAs($budi)->post(route('farmbridge.contribute'), [
@@ -549,7 +555,7 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         $item = CollectiveBatchItem::whereHas('collectiveBatch', fn ($q) => $q->where('buyer_demand_id', $demand->id))->latest('id')->firstOrFail();
 
-        // Simulasi deadline berakhir -> kunjungi '/' otomatis menutup demand & membuat Refund Rp4.000.000
+        // Simulasi deadline berakhir -> kunjungi '/' otomatis menutup demand & membuat Refund untuk 400 kg
         $this->actingAs($buyer)->post(route('farmbridge.simulate-deadline'), [
             'demand_id' => $demand->id,
         ])->assertSessionHas('success');
@@ -566,7 +572,7 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         $refunds = Refund::where('payment_id', $payment->id)->get();
         $this->assertCount(1, $refunds);
-        $this->assertEquals(4000000, (float) $refunds->first()->amount);
+        $this->assertEquals(400 * $unitPrice, (float) $refunds->first()->amount);
         $this->assertEquals('completed', $refunds->first()->status);
 
         // Idempoten: kunjungi '/' lagi tidak menggandakan refund
@@ -580,7 +586,7 @@ class CollectiveOrderWorkflowTest extends TestCase
         ])->assertSessionHas('error');
         $this->assertEquals(600, (float) $demand->fresh()->fulfilled_quantity);
 
-        // Jika pasokan 600 kg tadi kemudian terkena SLA auto-cancel H+14, selisih Rp6.000.000 ikut di-refund
+        // Jika pasokan 600 kg tadi kemudian terkena SLA auto-cancel H+14, selisih 600 kg ikut di-refund
         $this->actingAs($budi)->post(route('farmbridge.simulate-sla'), [
             'item_id' => $item->id,
             'days' => 14,
@@ -591,7 +597,7 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertEquals('auto_cancelled', $item->fresh()->status);
         $this->assertEquals(0, (float) $demand->fresh()->fulfilled_quantity);
         $this->assertEquals('refunded', $payment->fresh()->status);
-        $this->assertEquals(10000000, (float) Refund::where('payment_id', $payment->id)->sum('amount'));
+        $this->assertEquals(1000 * $unitPrice, (float) Refund::where('payment_id', $payment->id)->sum('amount'));
     }
 
     public function test_buyer_can_pay_escrow_for_unpaid_legacy_demand_and_view_payment_refund_history(): void
@@ -821,5 +827,363 @@ class CollectiveOrderWorkflowTest extends TestCase
             'item_id' => $shippedItem->id,
         ])->assertSessionHas('error');
         $this->assertEquals('shipped', $shippedItem->fresh()->status);
+    }
+
+    public function test_marketplace_and_collective_search_and_filter_work(): void
+    {
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $commodity = Commodity::where('is_active', true)->firstOrFail();
+
+        // Filter Marketplace berdasarkan kata kunci q='Kentang'
+        $mktRes = $this->actingAs($buyer)->get('/?tab=marketplace&q=Kentang');
+        $mktRes->assertStatus(200);
+        $mktRes->assertSee('Kentang Granola');
+        $mktRes->assertDontSee('Jagung Manis Madu Pipil Renyah');
+
+        // Buat permintaan kolektif unik untuk uji pencarian Collective Order
+        $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
+            'commodity_id' => $commodity->id,
+            'required_quantity' => 350,
+            'buyer_price' => 27000,
+            'needed_date' => now()->addDays(8)->toDateString(),
+            'delivery_location' => 'Gudang Pencarian Khusus Cimahi',
+            'required_grade' => 'Grade Premium Cimahi',
+        ])->assertSessionHas('success');
+
+        $colMatch = $this->actingAs($buyer)->get('/?tab=collective&cq=Cimahi&c_status=open');
+        $colMatch->assertStatus(200);
+        $colMatch->assertSee('Gudang Pencarian Khusus Cimahi');
+
+        $colNoMatch = $this->actingAs($buyer)->get('/?tab=collective&cq=TidakAdaLokasiXYZ');
+        $colNoMatch->assertStatus(200);
+        $colNoMatch->assertDontSee('Gudang Pencarian Khusus Cimahi');
+    }
+
+    public function test_farmer_can_upload_replace_and_delete_product_image(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $tinyPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+        $photo1 = UploadedFile::fake()->createWithContent('tomat-segar.png', $tinyPng);
+
+        // Create listing dengan foto produk
+        $this->actingAs($budi)->post(route('farmbridge.create-listing'), [
+            'commodity_name' => 'Tomat Cherry Foto Uji',
+            'commodity_unit' => 'kg',
+            'title' => 'Tomat Cherry Foto Segar',
+            'price_per_unit' => 25000,
+            'initial_quantity' => 50,
+            'grade' => 'Grade A',
+            'image' => $photo1,
+        ])->assertSessionHas('success');
+
+        $listing = ProductListing::where('title', 'Tomat Cherry Foto Segar')->firstOrFail();
+        $this->assertNotNull($listing->image_path);
+        $firstPath = public_path($listing->image_path);
+        $this->assertTrue(File::exists($firstPath));
+
+        $view = $this->actingAs($budi)->get('/');
+        $view->assertStatus(200);
+        $view->assertSee($listing->image_path);
+
+        // Update listing dengan foto pengganti -> foto lama terhapus, foto baru tersimpan
+        $photo2 = UploadedFile::fake()->createWithContent('tomat-baru.png', $tinyPng);
+        $this->actingAs($budi)->post(route('farmbridge.update-listing'), [
+            'listing_id' => $listing->id,
+            'commodity_name' => 'Tomat Cherry Foto Uji',
+            'commodity_unit' => 'kg',
+            'title' => 'Tomat Cherry Foto Updated',
+            'price_per_unit' => 26000,
+            'available_quantity' => 45,
+            'status' => 'active',
+            'image' => $photo2,
+        ])->assertSessionHas('success');
+
+        $listing->refresh();
+        $secondPath = public_path($listing->image_path);
+        $this->assertNotEquals($firstPath, $secondPath);
+        $this->assertFalse(File::exists($firstPath));
+        $this->assertTrue(File::exists($secondPath));
+
+        // Hapus listing -> file foto ikut terhapus dari disk
+        $this->actingAs($budi)->post(route('farmbridge.delete-listing'), [
+            'listing_id' => $listing->id,
+        ])->assertSessionHas('success');
+
+        $this->assertNull(ProductListing::find($listing->id));
+        $this->assertFalse(File::exists($secondPath));
+    }
+
+    public function test_admin_monitoring_panel_displays_orders_collective_payments_refunds_and_users(): void
+    {
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+
+        $listing = ProductListing::where('farmer_id', $budi->id)->where('available_quantity', '>=', 2)->firstOrFail();
+        $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 2,
+            'delivery_address' => 'Gudang Monitor Admin Test',
+        ])->assertSessionHas('success');
+
+        $order = Order::latest('id')->firstOrFail();
+
+        $adminView = $this->actingAs($admin)->get('/?tab=my_activity');
+        $adminView->assertStatus(200);
+        $adminView->assertSee('Monitoring Semua Pesanan Marketplace');
+        $adminView->assertSee('Monitoring Semua Listing Produk Petani');
+        $adminView->assertSee('Monitoring Semua Permintaan Kolektif');
+        $adminView->assertSee('Daftar Semua Pembayaran');
+        $adminView->assertSee('Monitoring Semua Pengguna Platform');
+        $adminView->assertSee($order->order_code);
+    }
+
+    public function test_buyer_can_add_update_remove_and_checkout_shopping_cart(): void
+    {
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $siti = User::where('email', 'siti@farmbridge.com')->firstOrFail();
+
+        $budiListing = ProductListing::where('farmer_id', $budi->id)->where('status', 'active')->where('available_quantity', '>=', 10)->firstOrFail();
+        $sitiListing = ProductListing::where('farmer_id', $siti->id)->where('status', 'active')->where('available_quantity', '>=', 10)->firstOrFail();
+
+        $budiStockBefore = (float) $budiListing->available_quantity;
+        $sitiStockBefore = (float) $sitiListing->available_quantity;
+
+        // Tambah 2 produk ke keranjang
+        $this->actingAs($buyer)->post(route('farmbridge.cart.add'), [
+            'product_id' => $budiListing->id,
+            'quantity' => 3,
+        ])->assertSessionHas('success');
+
+        $this->actingAs($buyer)->post(route('farmbridge.cart.add'), [
+            'product_id' => $sitiListing->id,
+            'quantity' => 2,
+        ])->assertSessionHas('success');
+
+        // Update qty produk Pak Budi di keranjang menjadi 5
+        $this->actingAs($buyer)->post(route('farmbridge.cart.update'), [
+            'product_id' => $budiListing->id,
+            'quantity' => 5,
+        ])->assertSessionHas('success');
+
+        // Halaman utama menampilkan keranjang dengan 2 produk
+        $cartView = $this->actingAs($buyer)->get('/');
+        $cartView->assertStatus(200);
+        $cartView->assertSee('Keranjang Belanja Saya');
+        $cartView->assertSee($budiListing->title);
+
+        // Hapus & tambah lagi produk Bu Siti untuk menguji remove
+        $this->actingAs($buyer)->post(route('farmbridge.cart.remove'), [
+            'product_id' => $sitiListing->id,
+        ])->assertSessionHas('success');
+        $this->actingAs($buyer)->post(route('farmbridge.cart.add'), [
+            'product_id' => $sitiListing->id,
+            'quantity' => 4,
+        ])->assertSessionHas('success');
+
+        // Checkout keranjang -> 1 Order, 2 OrderItem (packing), 1 Payment, keranjang kosong
+        $this->actingAs($buyer)->post(route('farmbridge.cart.checkout'), [
+            'delivery_address' => 'Gudang Sentral Keranjang Bandung',
+        ])->assertSessionHas('success');
+
+        $this->assertEmpty(session('cart', []));
+        $order = Order::with(['items', 'payment'])->latest('id')->firstOrFail();
+        $expectedTotal = (5 * (float) $budiListing->price_per_unit) + (4 * (float) $sitiListing->price_per_unit);
+
+        $this->assertCount(2, $order->items);
+        $this->assertEquals($expectedTotal, (float) $order->total_amount);
+        $this->assertEquals('packing', $order->status);
+        $this->assertNotNull($order->payment);
+        $this->assertEquals($expectedTotal, (float) $order->payment->amount);
+
+        $this->assertEquals($budiStockBefore - 5, (float) $budiListing->fresh()->available_quantity);
+        $this->assertEquals($sitiStockBefore - 4, (float) $sitiListing->fresh()->available_quantity);
+
+        // Pak Budi kirim item-nya dulu -> order masih 'packing' karena Bu Siti masih kemas
+        $budiItem = $order->items->firstWhere('product_listing_id', $budiListing->id);
+        $sitiItem = $order->items->firstWhere('product_listing_id', $sitiListing->id);
+        $this->actingAs($budi)->post(route('farmbridge.ship-order-item'), ['order_item_id' => $budiItem->id])->assertSessionHas('success');
+        $this->assertEquals('shipped', $budiItem->fresh()->status);
+        $this->assertEquals('packing', $order->fresh()->status);
+
+        // Bu Siti kirim item-nya -> order menjadi 'shipped'
+        $this->actingAs($siti)->post(route('farmbridge.ship-order-item'), ['order_item_id' => $sitiItem->id])->assertSessionHas('success');
+        $this->assertEquals('shipped', $order->fresh()->status);
+    }
+
+    public function test_collective_demand_allows_typed_commodity_and_system_computes_price_from_market_plus_shipping(): void
+    {
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $cabai = Commodity::where('slug', 'cabai-merah-keriting')->firstOrFail();
+        $latestMarketPrice = (float) PriceReference::where('commodity_id', $cabai->id)->latest('recorded_at')->latest('id')->firstOrFail()->price;
+
+        // Pembeli ketik nama komoditas dan mencoba kirim buyer_price manual (harus diabaikan oleh sistem)
+        $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
+            'commodity_name' => 'Cabai Merah Keriting',
+            'commodity_unit' => 'kg',
+            'required_quantity' => 500,
+            'buyer_price' => 1000, // Harus diabaikan sistem
+            'needed_date' => now()->addDays(7)->toDateString(),
+            'delivery_location' => 'Gudang Sentral Bandung',
+        ])->assertSessionHas('success');
+
+        $demandBandung = BuyerDemand::latest('id')->firstOrFail();
+        // Zona Bandung = +1500
+        $this->assertEquals($latestMarketPrice + 1500, (float) $demandBandung->buyer_price);
+
+        // Pembeli ketik komoditas baru yang belum ada di DB + lokasi luar Jabar (>= 1000 kg -> ongkir 2500 - 300 = 2200)
+        $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
+            'commodity_name' => 'Bawang Putih Kating Sistem Uji',
+            'commodity_unit' => 'kg',
+            'required_quantity' => 1200,
+            'needed_date' => now()->addDays(9)->toDateString(),
+            'delivery_location' => 'Pasar Induk Surabaya',
+        ])->assertSessionHas('success');
+
+        $newComm = Commodity::where('name', 'Bawang Putih Kating Sistem Uji')->firstOrFail();
+        $autoRef = PriceReference::where('commodity_id', $newComm->id)->firstOrFail();
+        $demandSurabaya = BuyerDemand::where('commodity_id', $newComm->id)->firstOrFail();
+        $this->assertEquals((float) $autoRef->price + 2200, (float) $demandSurabaya->buyer_price);
+    }
+
+    public function test_admin_can_toggle_marketplace_listings_active_and_inactive(): void
+    {
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $commodity = Commodity::where('is_active', true)->firstOrFail();
+
+        $listing = ProductListing::create([
+            'farmer_id' => $budi->id,
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Toggle Uji Unik Admin',
+            'description' => 'Produk uji aktivasi/nonaktif Admin.',
+            'price_per_unit' => 25000,
+            'initial_quantity' => 50,
+            'available_quantity' => 50,
+            'grade' => 'Grade A',
+            'harvest_date' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // Admin nonaktifkan barang di marketplace
+        $this->actingAs($admin)->post(route('farmbridge.admin.listings.toggle'), [
+            'listing_id' => $listing->id,
+        ])->assertSessionHas('success');
+        $this->assertEquals('inactive', $listing->fresh()->status);
+
+        // Bersihkan flash session Admin sebelum simulasi request user lain (Pembeli)
+        session()->flush();
+
+        // Pembeli tidak lagi melihat barang yang dinonaktifkan di marketplace
+        $this->actingAs($buyer)->get('/')->assertDontSee($listing->title);
+
+        // Admin masih melihat barang nonaktif di marketplace agar bisa mengaktifkannya kembali
+        $adminView = $this->actingAs($admin)->get('/');
+        $adminView->assertSee($listing->title);
+        $adminView->assertSee('Aktifkan Barang');
+
+        // Admin aktifkan kembali
+        $this->actingAs($admin)->post(route('farmbridge.admin.listings.toggle'), [
+            'listing_id' => $listing->id,
+        ])->assertSessionHas('success');
+        $this->assertEquals('active', $listing->fresh()->status);
+    }
+
+    public function test_admin_can_use_all_farmer_and_buyer_functions(): void
+    {
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $budiListing = ProductListing::where('farmer_id', $budi->id)->where('status', 'active')->where('available_quantity', '>=', 5)->firstOrFail();
+
+        // 1. Admin menggunakan fungsi Petani: buat listing & rencana panen sendiri
+        $this->actingAs($admin)->post(route('farmbridge.create-listing'), [
+            'commodity_name' => 'Selada Romaine Admin',
+            'commodity_unit' => 'kg',
+            'title' => 'Selada Romaine Kebun Admin',
+            'price_per_unit' => 28000,
+            'initial_quantity' => 40,
+            'grade' => 'Grade A',
+        ])->assertSessionHas('success');
+        $adminListing = ProductListing::where('title', 'Selada Romaine Kebun Admin')->firstOrFail();
+        $this->assertEquals($admin->id, $adminListing->farmer_id);
+
+        $this->actingAs($admin)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_name' => 'Cabai Merah Keriting',
+            'commodity_unit' => 'kg',
+            'estimated_quantity' => 90,
+            'estimated_harvest_date' => now()->addDays(4)->toDateString(),
+            'grade' => 'Grade A',
+        ])->assertSessionHas('success');
+
+        // 2. Admin menggunakan fungsi Pembeli: tambah ke keranjang, checkout, & buat permintaan kolektif
+        $this->actingAs($admin)->post(route('farmbridge.cart.add'), [
+            'product_id' => $budiListing->id,
+            'quantity' => 2,
+        ])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('farmbridge.cart.checkout'), [
+            'delivery_address' => 'Kantor Pusat FarmBridge Bandung',
+        ])->assertSessionHas('success');
+
+        $this->actingAs($admin)->post(route('farmbridge.create-demand'), [
+            'commodity_name' => 'Cabai Merah Keriting',
+            'commodity_unit' => 'kg',
+            'required_quantity' => 150,
+            'needed_date' => now()->addDays(8)->toDateString(),
+            'delivery_location' => 'Gudang Admin Bandung',
+        ])->assertSessionHas('success');
+        $adminDemand = BuyerDemand::where('buyer_id', $admin->id)->latest('id')->firstOrFail();
+
+        // 3. Admin menggunakan fungsi Petani: ikut memasok permintaan kolektif -> kirim -> konfirmasi terima
+        $this->actingAs($admin)->post(route('farmbridge.contribute'), [
+            'demand_id' => $adminDemand->id,
+            'contributed_quantity' => 30,
+        ])->assertSessionHas('success');
+
+        $item = CollectiveBatchItem::whereHas('collectiveBatch', fn ($q) => $q->where('buyer_demand_id', $adminDemand->id))->latest('id')->firstOrFail();
+        $this->actingAs($admin)->post(route('farmbridge.ship-contribution'), ['item_id' => $item->id])->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('farmbridge.confirm-receipt'), ['item_id' => $item->id])->assertSessionHas('success');
+        $this->assertEquals('completed', $item->fresh()->status);
+
+        // UI admin menampilkan tab Pesanan Pembelian, Smart Match, & Keranjang
+        $adminView = $this->actingAs($admin)->get('/');
+        $adminView->assertStatus(200);
+        $adminView->assertSee('Pesanan Pembelian');
+        $adminView->assertSee('Rencana Panen & Smart Match');
+        $adminView->assertSee('Keranjang');
+    }
+
+    public function test_admin_can_reset_any_user_password(): void
+    {
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $siti = User::where('email', 'siti@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+
+        // Non-admin tidak boleh mereset password user lain
+        $this->actingAs($buyer)->post(route('farmbridge.admin.users.reset-password'), [
+            'user_id' => $siti->id,
+            'new_password' => 'hacked123',
+        ])->assertRedirect(route('farmbridge.index'));
+
+        // Admin berhasil reset password Bu Siti
+        $this->actingAs($admin)->post(route('farmbridge.admin.users.reset-password'), [
+            'user_id' => $siti->id,
+            'new_password' => 'passwordBaru99',
+        ])->assertSessionHas('success');
+
+        // Pastikan Bu Siti bisa login dengan password baru (dan gagal dengan password lama)
+        $this->post(route('logout'));
+        $this->post(route('login.attempt'), [
+            'email' => $siti->email,
+            'password' => 'password',
+        ])->assertSessionHasErrors('email');
+
+        $this->post(route('login.attempt'), [
+            'email' => $siti->email,
+            'password' => 'passwordBaru99',
+        ])->assertRedirect(route('farmbridge.index'));
+        $this->assertAuthenticatedAs($siti);
     }
 }

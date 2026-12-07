@@ -19,6 +19,7 @@ class ProductListing extends Model
         'available_quantity',
         'grade',
         'harvest_date',
+        'image_path',
         'status',
     ];
 

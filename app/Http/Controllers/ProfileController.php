@@ -48,8 +48,8 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        if (!$user->isFarmer()) {
-            return redirect()->route('profile.edit')->with('error', 'Profil petani hanya untuk akun Petani.');
+        if (!$user->isFarmer() && !$user->isAdmin()) {
+            return redirect()->route('profile.edit')->with('error', 'Profil petani hanya untuk akun Petani atau Admin.');
         }
 
         $validated = $request->validate([
@@ -76,8 +76,8 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        if (!$user->isBuyer()) {
-            return redirect()->route('profile.edit')->with('error', 'Profil pembeli hanya untuk akun Pembeli.');
+        if (!$user->isBuyer() && !$user->isAdmin()) {
+            return redirect()->route('profile.edit')->with('error', 'Profil pembeli hanya untuk akun Pembeli atau Admin.');
         }
 
         $validated = $request->validate([

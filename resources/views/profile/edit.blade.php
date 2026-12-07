@@ -113,7 +113,7 @@
             </div>
 
             <!-- Form 2: Profil Khusus Role -->
-            @if($user->isFarmer())
+            @if($user->isFarmer() || $user->isAdmin())
                 <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
                     <h2 class="text-base font-bold text-slate-900 mb-1">🌾 Profil Petani &amp; Kebun</h2>
                     <p class="text-xs text-slate-500 mb-5">Informasi usaha tani dan lokasi asal komoditas Anda.</p>
@@ -180,7 +180,8 @@
                         </button>
                     </form>
                 </div>
-            @elseif($user->isBuyer())
+            @endif
+            @if($user->isBuyer() || $user->isAdmin())
                 <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
                     <h2 class="text-base font-bold text-slate-900 mb-1">🏢 Profil Usaha Pembeli</h2>
                     <p class="text-xs text-slate-500 mb-5">Informasi perusahaan, restoran, atau alamat tujuan pengiriman.</p>
@@ -219,16 +220,17 @@
                         </button>
                     </form>
                 </div>
-            @else
-                <div class="bg-purple-50 rounded-3xl border border-purple-200 p-6 flex flex-col justify-between">
+            @endif
+            @if($user->isAdmin())
+                <div class="bg-purple-50 rounded-3xl border border-purple-200 p-6 flex flex-col justify-between lg:col-span-2">
                     <div>
-                        <h2 class="text-base font-bold text-purple-950 mb-1">🛡️ Akun Administrator</h2>
+                        <h2 class="text-base font-bold text-purple-950 mb-1">🛡️ Akun Administrator (Akses Penuh)</h2>
                         <p class="text-xs text-purple-800 leading-relaxed">
-                            Anda login sebagai Administrator platform FarmBridge. Anda dapat mengelola data komoditas, harga acuan pasar, dan memantau seluruh transaksi melalui Panel Kelola &amp; Monitoring Admin di halaman utama.
+                            Anda login sebagai Administrator platform FarmBridge. Anda dapat mengelola komoditas, mengaktifkan/menonaktifkan produk marketplace, mereset password pengguna, serta menggunakan seluruh fungsi Petani &amp; Pembeli.
                         </p>
                     </div>
-                    <a href="{{ route('farmbridge.index') }}" class="mt-6 inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow transition">
-                        Buka Panel Admin &rarr;
+                    <a href="{{ route('farmbridge.index') }}" class="mt-4 inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow transition self-start">
+                        Kembali ke Aplikasi &rarr;
                     </a>
                 </div>
             @endif

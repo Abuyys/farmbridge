@@ -25,10 +25,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::post('/profile/account', [ProfileController::class, 'updateAccount'])->name('profile.account.update');
     Route::post('/profile/farmer', [ProfileController::class, 'updateFarmerProfile'])
-        ->middleware('role:farmer')
+        ->middleware('role:farmer,admin')
         ->name('profile.farmer.update');
     Route::post('/profile/buyer', [ProfileController::class, 'updateBuyerProfile'])
-        ->middleware('role:buyer')
+        ->middleware('role:buyer,admin')
         ->name('profile.buyer.update');
 
     // Helper Simulasi SLA & Deadline untuk pengujian
@@ -36,8 +36,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/simulate-deadline', [FarmBridgeController::class, 'simulateDemandDeadline'])->name('farmbridge.simulate-deadline');
 });
 
-// Fitur Khusus Petani (role:farmer)
-Route::middleware(['auth', 'role:farmer'])->group(function () {
+// Fitur Petani (role:farmer atau admin)
+Route::middleware(['auth', 'role:farmer,admin'])->group(function () {
     Route::post('/create-listing', [FarmBridgeController::class, 'createListing'])->name('farmbridge.create-listing');
     Route::post('/update-listing', [FarmBridgeController::class, 'updateListing'])->name('farmbridge.update-listing');
     Route::post('/delete-listing', [FarmBridgeController::class, 'deleteListing'])->name('farmbridge.delete-listing');
@@ -53,18 +53,22 @@ Route::middleware(['auth', 'role:farmer'])->group(function () {
     Route::post('/harvest-plans/delete', [FarmBridgeController::class, 'deleteHarvestPlan'])->name('farmbridge.harvest-plans.delete');
 });
 
-// Smart Matching (dapat dipicu Pembeli atau Petani yang login)
-Route::middleware('auth')->group(function () {
-    Route::post('/generate-matches', [FarmBridgeController::class, 'generateMatches'])->name('farmbridge.generate-matches');
-});
-
-// Fitur Khusus Pembeli (role:buyer)
-Route::middleware(['auth', 'role:buyer'])->group(function () {
+// Fitur Pembeli (role:buyer atau admin)
+Route::middleware(['auth', 'role:buyer,admin'])->group(function () {
     Route::post('/buy-product', [FarmBridgeController::class, 'buyProduct'])->name('farmbridge.buy');
+    Route::post('/cart/add', [FarmBridgeController::class, 'addToCart'])->name('farmbridge.cart.add');
+    Route::post('/cart/update', [FarmBridgeController::class, 'updateCart'])->name('farmbridge.cart.update');
+    Route::post('/cart/remove', [FarmBridgeController::class, 'removeFromCart'])->name('farmbridge.cart.remove');
+    Route::post('/cart/checkout', [FarmBridgeController::class, 'checkoutCart'])->name('farmbridge.cart.checkout');
     Route::post('/confirm-order-receipt', [FarmBridgeController::class, 'confirmOrderReceipt'])->name('farmbridge.confirm-order-receipt');
     Route::post('/create-demand', [FarmBridgeController::class, 'createDemand'])->name('farmbridge.create-demand');
     Route::post('/pay-demand', [FarmBridgeController::class, 'payDemand'])->name('farmbridge.pay-demand');
     Route::post('/confirm-receipt', [FarmBridgeController::class, 'confirmReceipt'])->name('farmbridge.confirm-receipt');
+});
+
+// Smart Matching (dapat dipicu Pembeli, Petani, atau Admin yang login)
+Route::middleware('auth')->group(function () {
+    Route::post('/generate-matches', [FarmBridgeController::class, 'generateMatches'])->name('farmbridge.generate-matches');
 });
 
 // Fitur Khusus Admin (role:admin)
@@ -73,4 +77,6 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/commodities/update', [FarmBridgeController::class, 'updateCommodity'])->name('farmbridge.admin.commodities.update');
     Route::post('/admin/commodities/toggle', [FarmBridgeController::class, 'toggleCommodity'])->name('farmbridge.admin.commodities.toggle');
     Route::post('/admin/price-references', [FarmBridgeController::class, 'storePriceReference'])->name('farmbridge.admin.prices.store');
+    Route::post('/admin/listings/toggle', [FarmBridgeController::class, 'toggleListingStatus'])->name('farmbridge.admin.listings.toggle');
+    Route::post('/admin/users/reset-password', [FarmBridgeController::class, 'resetUserPassword'])->name('farmbridge.admin.users.reset-password');
 });
