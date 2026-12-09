@@ -66,6 +66,7 @@
           adminSection: 'overview',
           selectedDemandView: null,
           mobileSidebarOpen: false,
+          showDemoTools: false,
           buyModal: false,
           cartModal: false,
           selectedProduct: null,
@@ -198,7 +199,7 @@
                             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623" />
                             </svg>
-                            <span class="truncate">Panel Kelola &amp; Monitoring</span>
+                            <span class="truncate">Panel Kelola &amp; Monitoring Admin</span>
                         </span>
                     </button>
                 </nav>
@@ -230,21 +231,22 @@
         <div class="flex-1 min-w-0 flex flex-col">
             <!-- Top Workspace Bar -->
             <header class="bg-surface border-b border-line sticky top-0 z-20 px-4 sm:px-6 py-3">
-                <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-3">
+                <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 flex-1 min-w-0">
                         <button type="button" @click="mobileSidebarOpen = true"
                                 class="lg:hidden w-10 h-10 rounded-xl bg-ground border border-line text-ink flex items-center justify-center shrink-0">
                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                             </svg>
                         </button>
-                        <div>
-                            <h1 class="font-display font-extrabold text-sm sm:text-base text-ink">Dashboard Monitoring Admin</h1>
-                            <p class="text-[11px] text-ink-muted hidden sm:block">Kelola pengguna, komoditas, listing, pesanan, dan pengawasan escrow.</p>
-                        </div>
+                        <form action="{{ route('farmbridge.index') }}" method="GET" class="relative flex-1 max-w-md">
+                            <input type="hidden" name="tab" value="marketplace">
+                            <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+                            <input type="text" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Cari produk, petani, kota..." class="w-full pl-10 pr-4 py-2 rounded-full bg-ground border border-line text-xs text-ink">
+                        </form>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <button type="button" @click="newListingModal = true"
                                 class="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-brand hover:bg-brand-hover shadow-sm transition-all duration-150 cursor-pointer">
                             + Jual Hasil Panen
@@ -263,7 +265,7 @@
             </header>
 
             <!-- Toasts & SLA Alerts -->
-            <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4 space-y-3 empty:hidden">
+            <div class="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 space-y-3 empty:hidden">
                 @if(session('success'))
                     <div class="p-4 rounded-2xl bg-brand text-white shadow-sm flex items-center justify-between" x-data="{ show: true }" x-init="setTimeout(() => show = false, 4500)" x-show="show" x-transition>
                         <span class="text-xs sm:text-sm font-semibold">{{ session('success') }}</span>
@@ -289,9 +291,21 @@
                         <button @click="show = false" class="text-coral font-bold text-base leading-none">&times;</button>
                     </div>
                 @endif
+                @if(isset($newlyClosedDemands) && count($newlyClosedDemands) > 0)
+                    <div x-data="{ show: true }" x-init="setTimeout(() => show = false, 5500)" x-show="show" x-transition class="p-3.5 rounded-2xl bg-wallet text-white shadow-sm flex items-center justify-between gap-3 text-xs">
+                        <span><strong>Penutupan Deadline Kolektif:</strong> {{ count($newlyClosedDemands) }} permintaan kolektif melewati batas waktu dan ditutup otomatis.</span>
+                        <button type="button" @click="show = false" class="font-bold">&times;</button>
+                    </div>
+                @endif
+                @if(isset($slaWarningItems) && $slaWarningItems->count() > 0)
+                    <div class="p-3.5 rounded-2xl bg-amber-soft border border-amber/30 text-amber text-xs flex items-center justify-between gap-3">
+                        <span><strong>Peringatan Pengiriman SLA:</strong> {{ $slaWarningItems->count() }} pasokan kolektif Anda mendekati batas kirim H+14.</span>
+                        <button type="button" @click="activeTab = 'collective'; selectedDemandView = null" class="px-3.5 py-1.5 rounded-xl bg-amber text-white font-bold shrink-0 cursor-pointer">Lihat</button>
+                    </div>
+                @endif
             </div>
 
-            <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 w-full flex-1 space-y-6">
+            <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 w-full flex-1 space-y-6">
                 <!-- 4 KPI Ringkas Admin di Atas -->
                 <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <div class="bg-surface p-5 rounded-3xl border border-line shadow-sm">
@@ -550,7 +564,7 @@
                                         @php
                                             $isCancelled = in_array($item->status, ['cancelled', 'auto_cancelled']);
                                             $cStep = match($item->status) { 'accepted', 'packing' => 1, 'shipped' => 2, 'completed' => 4, default => 1 };
-                                            $cBadgeLabel = match($item->status) { 'accepted', 'packing' => 'Dikemas', 'shipped' => 'Dikirim', 'completed' => 'Selesai', 'auto_cancelled' => 'Auto-Batal', 'cancelled' => 'Dibatalkan', default => ucfirst($item->status) };
+                                            $cBadgeLabel = match($item->status) { 'accepted', 'packing' => 'Dikemas', 'shipped' => 'Dikirim', 'completed' => 'Selesai', 'auto_cancelled' => 'DIBATALKAN OTOMATIS', 'cancelled' => 'Dibatalkan', default => ucfirst($item->status) };
                                         @endphp
                                         <div class="p-4 rounded-2xl bg-ground border border-line space-y-3 text-xs">
                                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -563,6 +577,11 @@
                                                     @endif
                                                 </div>
                                             </div>
+                                            @if($item->isWarningPeriod())
+                                                <div class="p-2.5 rounded-xl bg-amber-soft border border-amber/30 text-amber text-[11px] font-semibold">
+                                                    PERINGATAN H+{{ $item->days_passed }}: Segera ubah ke Dikirim sebelum otomatis dibatalkan di H+14.
+                                                </div>
+                                            @endif
                                             @if(!$isCancelled)
                                                 <div class="grid grid-cols-4 gap-1 items-center text-[10px] font-bold pt-2 border-t border-line/70">
                                                     @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Dana Cair'] as $idx => $label)
@@ -764,6 +783,29 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        <div class="bg-surface rounded-3xl border border-line p-6 shadow-sm overflow-x-auto">
+                            <h3 class="text-base font-bold text-ink mb-3">Monitoring Semua Listing Produk Petani</h3>
+                            <table class="w-full text-left text-xs text-ink-muted">
+                                <thead class="bg-ground text-ink font-bold border-b border-line uppercase">
+                                    <tr><th class="p-3">Judul Listing</th><th class="p-3">Komoditas</th><th class="p-3">Petani</th><th class="p-3">Harga</th><th class="p-3">Stok</th><th class="p-3">Status</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-line">
+                                    @forelse($adminStats['all_listings'] ?? [] as $al)
+                                        <tr>
+                                            <td class="p-3 font-bold text-ink">{{ $al->title }}</td>
+                                            <td class="p-3">{{ $al->commodity->name ?? '-' }}</td>
+                                            <td class="p-3">{{ $al->farmer->name ?? '-' }}</td>
+                                            <td class="p-3 font-bold text-brand">Rp {{ number_format($al->price_per_unit, 0, ',', '.') }}</td>
+                                            <td class="p-3">{{ number_format($al->available_quantity, 0, ',', '.') }} {{ $al->commodity->unit ?? 'kg' }}</td>
+                                            <td class="p-3"><span class="px-2 py-0.5 rounded bg-ground font-bold uppercase">{{ $al->status }}</span></td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="6" class="p-6 text-center">Belum ada listing produk.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
 
                     <!-- Sub-Tab: Collective -->
@@ -834,6 +876,17 @@
                     </div>
                 </div>
             </main>
+
+            <footer class="bg-surface border-t border-line py-4 px-6 mt-auto">
+                <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-ink-muted">
+                    <span>&copy; {{ date('Y') }} FarmBridge · Workspace Admin Platform</span>
+                    <button type="button" @click="showDemoTools = !showDemoTools"
+                            :class="showDemoTools ? 'bg-amber-soft text-amber border-amber/30' : 'bg-ground text-ink-muted border-line'"
+                            class="px-3 py-1 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors">
+                        <span x-text="showDemoTools ? 'Mode Simulasi Demo: Aktif' : 'Mode Simulasi Demo'"></span>
+                    </button>
+                </div>
+            </footer>
         </div>
     </div>
 
@@ -848,9 +901,9 @@
 
     <div x-show="newListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newListingModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Pasang Jualan Hasil Panen Baru</h3><form action="{{ route('farmbridge.create-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3">@csrf<input type="text" name="commodity_name" list="commodity_suggestions" placeholder="Komoditas" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="hidden" name="commodity_unit" value="kg"><input type="text" name="title" placeholder="Judul Penawaran" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><div class="grid grid-cols-2 gap-2"><input type="number" name="price_per_unit" placeholder="Harga" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="number" name="initial_quantity" placeholder="Stok" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required></div><input type="text" name="grade" value="Grade A" class="w-full px-3 py-2 rounded-xl border border-line text-xs"><textarea name="description" rows="2" placeholder="Deskripsi" class="w-full px-3 py-2 rounded-xl border border-line text-xs"></textarea><input type="file" name="image" class="w-full text-xs"><div class="flex justify-end gap-2"><button type="button" @click="newListingModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Terbitkan</button></div></form></div></div></div>
 
-    <div x-show="editListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editListingModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Edit Barang Jualan</h3><template x-if="selectedListing"><form action="{{ route('farmbridge.update-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3">@csrf<input type="hidden" name="listing_id" :value="selectedListing.id"><input type="text" name="commodity_name" :value="selectedListing.commodity ? selectedListing.commodity.name : ''" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="text" name="title" :value="selectedListing.title" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><div class="grid grid-cols-2 gap-2"><input type="number" name="price_per_unit" :value="selectedListing.price_per_unit" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedListing.available_quantity" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required></div><select name="status" :value="selectedListing.status" class="w-full px-3 py-2 rounded-xl border border-line text-xs"><option value="active">ACTIVE</option><option value="draft">DRAFT</option><option value="inactive">INACTIVE</option><option value="sold_out">SOLD OUT</option></select><div class="flex justify-end gap-2"><button type="button" @click="editListingModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Simpan</button></div></form></template></div></div></div>
+    <div x-show="editListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editListingModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Edit Barang Jualan</h3><template x-if="selectedListing" :key="selectedListing.id"><form action="{{ route('farmbridge.update-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3">@csrf<input type="hidden" name="listing_id" :value="selectedListing.id"><input type="text" name="commodity_name" :value="selectedListing.commodity ? selectedListing.commodity.name : ''" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="text" name="title" :value="selectedListing.title" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><div class="grid grid-cols-2 gap-2"><input type="number" name="price_per_unit" :value="selectedListing.price_per_unit" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedListing.available_quantity" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required></div><select name="status" class="w-full px-3 py-2 rounded-xl border border-line text-xs bg-white"><option value="active" :selected="selectedListing.status === 'active'">ACTIVE</option><option value="draft" :selected="selectedListing.status === 'draft'">DRAFT</option><option value="inactive" :selected="selectedListing.status === 'inactive'">INACTIVE</option><option value="sold_out" :selected="selectedListing.status === 'sold_out'">SOLD OUT</option></select><div class="flex justify-end gap-2"><button type="button" @click="editListingModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Simpan</button></div></form></template></div></div></div>
 
-    <div x-show="editCommodityModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editCommodityModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Ubah Data Komoditas</h3><template x-if="selectedCommodity"><form action="{{ route('farmbridge.admin.commodities.update') }}" method="POST" class="space-y-3">@csrf<input type="hidden" name="_tab" value="my_activity"><input type="hidden" name="commodity_id" :value="selectedCommodity.id"><input type="text" name="name" :value="selectedCommodity.name" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="text" name="unit" :value="selectedCommodity.unit" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><textarea name="description" rows="2" class="w-full px-3 py-2 rounded-xl border border-line text-xs" x-text="selectedCommodity.description"></textarea><div class="flex justify-end gap-2"><button type="button" @click="editCommodityModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-violet text-white text-xs font-semibold">Simpan</button></div></form></template></div></div></div>
+    <div x-show="editCommodityModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editCommodityModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Ubah Data Komoditas</h3><template x-if="selectedCommodity" :key="selectedCommodity.id"><form action="{{ route('farmbridge.admin.commodities.update') }}" method="POST" class="space-y-3">@csrf<input type="hidden" name="_tab" value="my_activity"><input type="hidden" name="commodity_id" :value="selectedCommodity.id"><input type="text" name="name" :value="selectedCommodity.name" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="text" name="unit" :value="selectedCommodity.unit" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><textarea name="description" rows="2" class="w-full px-3 py-2 rounded-xl border border-line text-xs" :value="selectedCommodity.description || ''"></textarea><div class="flex justify-end gap-2"><button type="button" @click="editCommodityModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-violet text-white text-xs font-semibold">Simpan</button></div></form></template></div></div></div>
 
     <div x-show="resetPasswordModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="resetPasswordModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-md w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Reset Password Akun</h3><template x-if="selectedResetUser"><form action="{{ route('farmbridge.admin.users.reset-password') }}" method="POST" class="space-y-3">@csrf<input type="hidden" name="user_id" :value="selectedResetUser.id"><div class="p-3 rounded-xl bg-violet-soft text-xs text-violet font-bold" x-text="selectedResetUser.name + ' (' + selectedResetUser.email + ')'"></div><input type="text" name="new_password" value="password123" minlength="6" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><div class="flex justify-end gap-2"><button type="button" @click="resetPasswordModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-violet text-white text-xs font-semibold">Simpan Password</button></div></form></template></div></div></div>
 
@@ -858,7 +911,7 @@
 
     <div x-show="contributeModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="contributeModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Ikut Pasok Kolektif</h3><template x-if="selectedDemand"><form action="{{ route('farmbridge.contribute') }}" method="POST" class="space-y-3">@csrf<input type="hidden" name="demand_id" :value="selectedDemand.id"><input type="number" name="contributed_quantity" x-model="contributeQty" min="1" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><div class="flex justify-end gap-2"><button type="button" @click="contributeModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Ikut Kolektif</button></div></form></template></div></div></div>
 
-    <div x-show="cartModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="cartModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-xl w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Keranjang Belanja</h3>@if($cartCount > 0)<div class="space-y-2 mb-4">@foreach($cartItems as $ci)<div class="flex items-center justify-between text-xs py-2 border-b border-line"><span>{{ $ci->product->title }} ({{ $ci->quantity }})</span><form action="{{ route('farmbridge.cart.remove') }}" method="POST">@csrf<input type="hidden" name="product_id" value="{{ $ci->product->id }}"><button type="submit" class="text-coral font-bold">Hapus</button></form></div>@endforeach</div><form action="{{ route('farmbridge.cart.checkout') }}" method="POST" class="space-y-3">@csrf<textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required></textarea><div class="flex justify-end gap-2"><button type="button" @click="cartModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Tutup</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Checkout</button></div></form>@else<p class="text-xs text-ink-muted py-6 text-center">Keranjang kosong.</p>@endif</div></div></div>
+    <div x-show="cartModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="cartModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-xl w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Keranjang Belanja Saya</h3>@if($cartCount > 0)<div class="space-y-2 mb-4">@foreach($cartItems as $ci)<div class="flex items-center justify-between text-xs py-2 border-b border-line"><span>{{ $ci->product->title }} ({{ $ci->quantity }})</span><form action="{{ route('farmbridge.cart.remove') }}" method="POST">@csrf<input type="hidden" name="product_id" value="{{ $ci->product->id }}"><button type="submit" class="text-coral font-bold">Hapus</button></form></div>@endforeach</div><form action="{{ route('farmbridge.cart.checkout') }}" method="POST" class="space-y-3">@csrf<textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required></textarea><div class="flex justify-end gap-2"><button type="button" @click="cartModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Tutup</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Checkout</button></div></form>@else<p class="text-xs text-ink-muted py-6 text-center">Keranjang kosong.</p>@endif</div></div></div>
 
     <div x-show="newHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newHarvestPlanModal = false" class="fixed inset-0 bg-ink/50 backdrop-blur-sm"></div><div class="relative bg-surface rounded-3xl p-6 max-w-lg w-full shadow-2xl"><h3 class="font-bold text-lg text-ink mb-3">Tambah Rencana Panen</h3><form action="{{ route('farmbridge.harvest-plans.store') }}" method="POST" class="space-y-3">@csrf<input type="text" name="commodity_name" list="commodity_suggestions" placeholder="Komoditas" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="hidden" name="commodity_unit" value="kg"><input type="number" name="estimated_quantity" placeholder="Estimasi Kuantitas" min="1" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="date" name="estimated_harvest_date" value="{{ now()->addDays(5)->toDateString() }}" class="w-full px-3 py-2 rounded-xl border border-line text-xs" required><input type="text" name="grade" value="Grade A" class="w-full px-3 py-2 rounded-xl border border-line text-xs"><div class="flex justify-end gap-2"><button type="button" @click="newHarvestPlanModal = false" class="px-4 py-2 rounded-xl border border-line text-xs font-semibold">Batal</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand text-white text-xs font-semibold">Terbitkan</button></div></form></div></div></div>
 </body>

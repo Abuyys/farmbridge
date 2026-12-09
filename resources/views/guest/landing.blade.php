@@ -45,9 +45,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
     <style>
-        .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
         [x-cloak] { display: none !important; }
     </style>
 </head>
@@ -59,7 +58,7 @@
         <div class="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-4">
             <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-3 shrink-0">
                 <div class="w-10 h-10 rounded-full bg-white text-brand flex items-center justify-center shadow-sm">
-                    <span class="material-symbols-outlined text-2xl" style="font-variation-settings: 'FILL' 1;">eco</span>
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" /></svg>
                 </div>
                 <div>
                     <div class="font-display font-extrabold text-xl leading-none tracking-tight">FarmBridge</div>
@@ -92,7 +91,7 @@
             <div x-data="{ show: true }" x-init="setTimeout(() => show = false, 4500)" x-show="show" x-transition
                  class="p-3.5 rounded-2xl bg-brand text-white shadow-sm flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
-                    <span class="material-symbols-outlined text-lg">check_circle</span>
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     <span>{{ session('success') }}</span>
                 </div>
                 <button type="button" @click="show = false" class="text-white/80 hover:text-white font-bold text-lg leading-none">&times;</button>
@@ -102,7 +101,7 @@
             <div x-data="{ show: true }" x-init="setTimeout(() => show = false, 4500)" x-show="show" x-transition
                  class="p-3.5 rounded-2xl bg-coral text-white shadow-sm flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
-                    <span class="material-symbols-outlined text-lg">warning</span>
+                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" /></svg>
                     <span>{{ session('error') }}</span>
                 </div>
                 <button type="button" @click="show = false" class="text-white/80 hover:text-white font-bold text-lg leading-none">&times;</button>
@@ -129,7 +128,7 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center relative z-10">
                 <div class="lg:col-span-8 space-y-3.5">
                     <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-white text-[11px] font-bold">
-                        <span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">verified</span>
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                         <span>Langsung dari Kebun Petani Terverifikasi · Escrow Terlindungi</span>
                     </div>
                     <h1 class="font-display font-extrabold text-2xl sm:text-3xl lg:text-4xl leading-tight tracking-tight">
@@ -141,12 +140,12 @@
                     <div class="flex flex-wrap items-center gap-3 pt-1">
                         <a href="#katalog"
                            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-brand-soft text-brand font-bold text-xs sm:text-sm shadow-sm transition-colors">
-                            <span class="material-symbols-outlined text-lg">storefront</span>
+                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" /></svg>
                             <span>Belanja Sekarang</span>
                         </a>
                         <a href="{{ route('register') }}"
                            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-wallet hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-sm transition-colors">
-                            <span class="material-symbols-outlined text-lg">groups</span>
+                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584" /></svg>
                             <span>Butuh Pasokan Partai Besar?</span>
                         </a>
                     </div>
@@ -164,7 +163,7 @@
                             <div class="font-display font-extrabold text-lg tabular-nums">{{ $products->count() }} Produk</div>
                         </div>
                         <div class="w-9 h-9 rounded-xl bg-brand-soft text-brand flex items-center justify-center">
-                            <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">eco</span>
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" /></svg>
                         </div>
                     </div>
                     <div class="bg-white/15 rounded-xl p-3 text-white flex items-center justify-between">
@@ -172,7 +171,7 @@
                             <div class="text-[11px] text-white/85 font-semibold">Referensi Harga PIHPS</div>
                             <div class="font-display font-extrabold text-sm tabular-nums">{{ $allPriceCount }} Komoditas Terpantau</div>
                         </div>
-                        <span class="material-symbols-outlined text-xl">monitoring</span>
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25" /></svg>
                     </div>
                 </div>
             </div>
@@ -182,7 +181,7 @@
         <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div class="bg-surface rounded-2xl border border-line p-3.5 flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
-                    <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">agriculture</span>
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" /></svg>
                 </div>
                 <div class="min-w-0">
                     <div class="font-display font-bold text-xs text-ink">Langsung dari Petani Mitra</div>
@@ -192,7 +191,7 @@
 
             <div class="bg-surface rounded-2xl border border-line p-3.5 flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-violet-soft text-violet flex items-center justify-center shrink-0">
-                    <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">workspace_premium</span>
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" /></svg>
                 </div>
                 <div class="min-w-0">
                     <div class="font-display font-bold text-xs text-ink">Standar Mutu Jelas</div>
@@ -202,7 +201,7 @@
 
             <div class="bg-surface rounded-2xl border border-line p-3.5 flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-wallet-soft text-wallet flex items-center justify-center shrink-0">
-                    <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" /></svg>
                 </div>
                 <div class="min-w-0">
                     <div class="font-display font-bold text-xs text-ink">Dana Aman (Escrow)</div>
@@ -212,7 +211,7 @@
 
             <div class="bg-surface rounded-2xl border border-line p-3.5 flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-amber-soft text-amber flex items-center justify-center shrink-0">
-                    <span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">monitoring</span>
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25" /></svg>
                 </div>
                 <div class="min-w-0">
                     <div class="font-display font-bold text-xs text-ink">Harga Transparan</div>
@@ -243,7 +242,7 @@
                         <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
                     @endif
                     <div class="relative flex-1 md:w-72">
-                        <span class="material-symbols-outlined text-ink-muted text-lg absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+                        <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
                         <input type="text"
                                name="q"
                                value="{{ $filters['q'] ?? '' }}"
@@ -252,8 +251,8 @@
                     </div>
                     <button type="button"
                             @click="showAdvancedFilter = !showAdvancedFilter"
-                            class="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-surface border border-line hover:bg-ground text-xs font-bold text-ink shrink-0 transition-colors">
-                        <span class="material-symbols-outlined text-base">tune</span>
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface border border-line hover:bg-ground text-xs font-bold text-ink shrink-0 transition-colors">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" /></svg>
                         <span class="hidden sm:inline">Filter</span>
                     </button>
                 </form>
@@ -337,7 +336,7 @@
                                 {{ $prod->grade ?? 'Grade A' }}
                             </span>
                             <span class="absolute bottom-3 left-3 bg-surface text-ink text-xs font-bold px-3 py-1 rounded-full shadow-sm inline-flex items-center gap-1">
-                                <span class="material-symbols-outlined text-sm text-brand">location_on</span>
+                                <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>
                                 <span>{{ $prod->farmer->farmerProfile->city ?? 'Bandung Barat' }}</span>
                             </span>
                         </div>
@@ -371,7 +370,7 @@
                                     <a href="{{ route('login') }}"
                                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors shrink-0">
                                         <span>Masuk untuk Beli</span>
-                                        <span class="material-symbols-outlined text-sm">arrow_forward</span>
+                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                                     </a>
                                 @endif
                             </div>
@@ -407,7 +406,7 @@
                     <button type="button"
                             @click="showAllPrices = !showAllPrices"
                             class="inline-flex items-center gap-1.5 text-xs font-bold text-amber bg-amber-soft hover:bg-amber/20 px-4 py-2 rounded-full transition-colors self-start sm:self-auto">
-                        <span class="material-symbols-outlined text-base">monitoring</span>
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25" /></svg>
                         <span x-text="showAllPrices ? 'Sembunyikan tabel lengkap' : 'Lihat semua harga pasar ({{ $allPriceCount }})'"></span>
                     </button>
                 @endif
@@ -480,7 +479,7 @@
                     <div class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-bold">
-                                <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1;">storefront</span>
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" /></svg>
                                 <span>Jalur 1 · Belanja Langsung</span>
                             </div>
                             <span class="text-[11px] font-semibold text-ink-muted">Direct Marketplace</span>
@@ -491,15 +490,15 @@
                         </p>
                         <ul class="space-y-2 text-xs text-ink pt-1">
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-brand shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Pilih produk panen siap kirim atau kumpulkan di Keranjang.</span>
                             </li>
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-brand shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Pembayaran ditahan aman di Escrow hingga barang tiba.</span>
                             </li>
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-brand shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Klik <strong>Sudah Diterima</strong> untuk mencairkan dana ke petani.</span>
                             </li>
                         </ul>
@@ -507,7 +506,7 @@
                     <div class="pt-3 border-t border-line">
                         <a href="#katalog" class="inline-flex items-center gap-1.5 text-xs font-bold text-brand hover:underline">
                             <span>Lihat Produk Siap Beli</span>
-                            <span class="material-symbols-outlined text-sm">arrow_forward</span>
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                         </a>
                     </div>
                 </div>
@@ -517,7 +516,7 @@
                     <div class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-wallet-soft text-wallet text-xs font-bold">
-                                <span class="material-symbols-outlined text-base" style="font-variation-settings: 'FILL' 1;">groups</span>
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584" /></svg>
                                 <span>Jalur 2 · Collective Order</span>
                             </div>
                             <span class="text-[11px] font-semibold text-ink-muted">Partai Besar / Horeca</span>
@@ -528,15 +527,15 @@
                         </p>
                         <ul class="space-y-2 text-xs text-ink pt-1">
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-wallet shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-wallet shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Pembeli pasang kebutuhan jumlah &amp; tanggal target (harga mengacu PIHPS).</span>
                             </li>
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-wallet shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-wallet shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Beberapa petani urun pasok &amp; dicocokkan otomatis oleh <strong>Smart Matching</strong>.</span>
                             </li>
                             <li class="flex items-start gap-2">
-                                <span class="material-symbols-outlined text-base text-wallet shrink-0">check_circle</span>
+                                <svg class="w-4 h-4 text-wallet shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 <span>Jika kuota kurang saat deadline, <strong>dana sisa otomatis di-refund</strong>.</span>
                             </li>
                         </ul>
@@ -544,7 +543,7 @@
                     <div class="pt-3 border-t border-line">
                         <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 text-xs font-bold text-wallet hover:underline">
                             <span>Daftar Pembeli untuk Pakai Collective Order</span>
-                            <span class="material-symbols-outlined text-sm">arrow_forward</span>
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                         </a>
                     </div>
                 </div>
@@ -584,7 +583,7 @@
             <div class="space-y-2">
                 <div class="flex items-center gap-2">
                     <div class="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center">
-                        <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">eco</span>
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" /></svg>
                     </div>
                     <span class="font-display font-extrabold text-base text-ink">FarmBridge</span>
                 </div>
