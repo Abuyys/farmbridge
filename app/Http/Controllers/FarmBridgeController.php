@@ -79,6 +79,9 @@ class FarmBridgeController extends Controller
         // 0b. Evaluasi Penutupan Permintaan Kolektif yang Melewati Deadline & Proses Refund Otomatis
         $newlyClosedDemands = $this->closeExpiredDemandsAndProcessRefunds();
 
+        // 0c. Sinkronisasi Otomatis Rencana Panen yang Sudah Jatuh Tempo ke Produk Marketplace
+        $newlyHarvestedProducts = $this->syncMaturedHarvestPlansToProducts();
+
         // 1. Dapatkan user yang sedang login via Laravel Auth
         $currentUser = Auth::user();
         if ($currentUser) {
@@ -338,7 +341,7 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
 
-            $myHarvestPlans = HarvestPlan::with(['commodity', 'collectiveBatchItems'])
+            $myHarvestPlans = HarvestPlan::with(['commodity', 'collectiveBatchItems', 'productListing'])
                 ->where('farmer_id', $currentUser->id)
                 ->latest()
                 ->get();
@@ -400,6 +403,17 @@ class FarmBridgeController extends Controller
             ];
         }
 
+        if (in_array($currentRole, ['farmer', 'admin'], true) && $currentUser) {
+            $newlyHarvestedProducts = collect($newlyHarvestedProducts)
+                ->filter(fn ($pl) => $pl->farmer_id === $currentUser->id)
+                ->values()
+                ->all();
+        } else {
+            $newlyHarvestedProducts = [];
+        }
+
+        $paymentMethods = Payment::METHODS;
+
         return view('farmbridge', compact(
             'currentRole',
             'currentUser',
@@ -409,6 +423,7 @@ class FarmBridgeController extends Controller
             'demands',
             'priceReferences',
             'latestCommodityPrices',
+            'paymentMethods',
             'commodities',
             'allCommodities',
             'cartItems',
@@ -426,7 +441,8 @@ class FarmBridgeController extends Controller
             'adminStats',
             'slaWarningItems',
             'newlyAutoCancelled',
-            'newlyClosedDemands'
+            'newlyClosedDemands',
+            'newlyHarvestedProducts'
         ));
     }
 
@@ -441,12 +457,14 @@ class FarmBridgeController extends Controller
             'product_id' => 'required|exists:product_listings,id',
             'quantity' => 'required|numeric|min:1',
             'delivery_address' => 'required|string|max:500',
+            'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
         ]);
 
         $buyer = Auth::user();
         $qty = (float) $request->quantity;
+        $paymentMethod = $request->input('payment_method', 'bank_transfer');
 
-        $result = DB::transaction(function () use ($request, $qty, $buyer) {
+        $result = DB::transaction(function () use ($request, $qty, $buyer, $paymentMethod) {
             $product = ProductListing::with('commodity')
                 ->where('id', $request->product_id)
                 ->lockForUpdate()
@@ -477,12 +495,13 @@ class FarmBridgeController extends Controller
                 'packed_at' => now(),
             ]);
 
-            Payment::create([
+            $payment = Payment::create([
                 'buyer_demand_id' => null,
                 'order_id' => $order->id,
                 'payment_reference' => 'PAY-MKT-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
                 'amount' => $subtotal,
                 'payment_type' => 'marketplace',
+                'payment_method' => $paymentMethod,
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
@@ -494,7 +513,16 @@ class FarmBridgeController extends Controller
             }
             $product->save();
 
-            return ['ok' => true, 'product' => $product];
+            // Sinkronkan penjualan marketplace ke HarvestPlan terkait bila ada
+            if ($product->harvest_plan_id) {
+                $linkedPlan = HarvestPlan::where('id', $product->harvest_plan_id)->lockForUpdate()->first();
+                if ($linkedPlan) {
+                    $linkedPlan->available_quantity = max(0, (float) $linkedPlan->available_quantity - $qty);
+                    $linkedPlan->save();
+                }
+            }
+
+            return ['ok' => true, 'product' => $product, 'payment' => $payment];
         });
 
         if (!$result['ok']) {
@@ -502,7 +530,8 @@ class FarmBridgeController extends Controller
         }
 
         $product = $result['product'];
-        return redirect()->back()->with('success', "Pembelian {$qty} {$product->commodity->unit} {$product->title} berhasil! Pesanan langsung masuk ke daftar pembelian petani (status Sedang Dikemas).");
+        $methodLabel = $result['payment']->payment_method_label;
+        return redirect()->back()->with('success', "Pembelian {$qty} {$product->commodity->unit} {$product->title} via {$methodLabel} berhasil! Pesanan langsung masuk ke daftar pembelian petani (status Sedang Dikemas).");
     }
 
     /**
@@ -597,6 +626,7 @@ class FarmBridgeController extends Controller
 
         $request->validate([
             'delivery_address' => 'required|string|max:500',
+            'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
         ]);
 
         $cart = session('cart', []);
@@ -605,8 +635,9 @@ class FarmBridgeController extends Controller
         }
 
         $buyer = Auth::user();
+        $paymentMethod = $request->input('payment_method', 'bank_transfer');
 
-        $result = DB::transaction(function () use ($cart, $request, $buyer) {
+        $result = DB::transaction(function () use ($cart, $request, $buyer, $paymentMethod) {
             $lockedItems = [];
             $grandTotal = 0.0;
 
@@ -666,19 +697,28 @@ class FarmBridgeController extends Controller
                     $product->status = 'sold_out';
                 }
                 $product->save();
+
+                if ($product->harvest_plan_id) {
+                    $linkedPlan = HarvestPlan::where('id', $product->harvest_plan_id)->lockForUpdate()->first();
+                    if ($linkedPlan) {
+                        $linkedPlan->available_quantity = max(0, (float) $linkedPlan->available_quantity - $entry['qty']);
+                        $linkedPlan->save();
+                    }
+                }
             }
 
-            Payment::create([
+            $payment = Payment::create([
                 'buyer_demand_id' => null,
                 'order_id' => $order->id,
                 'payment_reference' => 'PAY-MKT-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
                 'amount' => $grandTotal,
                 'payment_type' => 'marketplace',
+                'payment_method' => $paymentMethod,
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
 
-            return ['ok' => true, 'order' => $order, 'count' => count($lockedItems)];
+            return ['ok' => true, 'order' => $order, 'count' => count($lockedItems), 'payment' => $payment];
         });
 
         if (!$result['ok']) {
@@ -688,7 +728,8 @@ class FarmBridgeController extends Controller
         session()->forget('cart');
 
         $formatted = number_format($result['order']->total_amount, 0, ',', '.');
-        return redirect()->back()->with('success', "Checkout {$result['count']} produk berhasil ({$result['order']->order_code}, Total Rp {$formatted})! Pesanan masuk ke Petani sebagai Sedang Dikemas.");
+        $methodLabel = $result['payment']->payment_method_label;
+        return redirect()->back()->with('success', "Checkout {$result['count']} produk via {$methodLabel} berhasil ({$result['order']->order_code}, Total Rp {$formatted})! Pesanan masuk ke Petani sebagai Sedang Dikemas.");
     }
 
     /**
@@ -1128,6 +1169,7 @@ class FarmBridgeController extends Controller
             'commodity_name' => 'required_without:commodity_id|nullable|string|max:100',
             'commodity_id' => 'required_without:commodity_name|nullable|exists:commodities,id',
             'commodity_unit' => 'nullable|string|max:30',
+            'harvest_plan_id' => 'nullable|exists:harvest_plans,id',
             'title' => 'required|string|max:255',
             'price_per_unit' => 'required|numeric|min:500',
             'initial_quantity' => 'required|numeric|min:1',
@@ -1144,6 +1186,14 @@ class FarmBridgeController extends Controller
             $request->input('commodity_unit', 'kg')
         );
 
+        $harvestPlanId = null;
+        if ($request->filled('harvest_plan_id')) {
+            $plan = HarvestPlan::where('id', $request->harvest_plan_id)
+                ->where('farmer_id', $farmer->id)
+                ->firstOrFail();
+            $harvestPlanId = $plan->id;
+        }
+
         $imagePath = $request->hasFile('image')
             ? $this->storeProductImage($request->file('image'))
             : null;
@@ -1151,6 +1201,7 @@ class FarmBridgeController extends Controller
         ProductListing::create([
             'farmer_id' => $farmer->id,
             'commodity_id' => $commodity->id,
+            'harvest_plan_id' => $harvestPlanId,
             'title' => $request->title,
             'description' => $request->description,
             'price_per_unit' => $request->price_per_unit,
@@ -1221,11 +1272,21 @@ class FarmBridgeController extends Controller
             'status' => $status,
         ]);
 
+        if ($listing->harvest_plan_id) {
+            $plan = HarvestPlan::find($listing->harvest_plan_id);
+            if ($plan) {
+                $plan->available_quantity = $request->available_quantity;
+                $plan->estimated_quantity = max((float) $plan->estimated_quantity, (float) $request->available_quantity);
+                $plan->save();
+            }
+        }
+
         return redirect()->back()->with('success', "Barang jualan \"{$listing->title}\" berhasil diperbarui!");
     }
 
     /**
      * Petani menghapus barang jualannya sendiri di Direct Marketplace (DELETE)
+     * Mendukung penghapusan penuh meskipun produk sudah pernah memiliki riwayat order (SoftDelete agar histori order tetap aman).
      */
     public function deleteListing(Request $request)
     {
@@ -1242,16 +1303,27 @@ class FarmBridgeController extends Controller
             return redirect()->back()->with('error', 'Anda tidak memiliki akses untuk menghapus barang jualan milik petani lain.');
         }
 
-        if ($listing->orderItems()->exists()) {
-            return redirect()->back()->with('error', "Produk \"{$listing->title}\" sudah pernah dibeli pembeli sehingga tidak bisa dihapus permanen. Ubah statusnya menjadi Nonaktif lewat tombol Edit.");
-        }
-
         $title = $listing->title;
         $oldImagePath = $listing->image_path;
-        $listing->delete();
+
+        // Bersihkan item dari keranjang session aktif jika ada
+        $cart = session('cart', []);
+        if (isset($cart[$listing->id])) {
+            unset($cart[$listing->id]);
+            session(['cart' => $cart]);
+        }
 
         if ($oldImagePath && File::exists(public_path($oldImagePath))) {
             File::delete(public_path($oldImagePath));
+        }
+
+        if ($listing->orderItems()->exists()) {
+            $listing->image_path = null;
+            $listing->status = 'inactive';
+            $listing->save();
+            $listing->delete();
+        } else {
+            $listing->forceDelete();
         }
 
         return redirect()->back()->with('success', "Barang jualan \"{$title}\" berhasil dihapus!");
@@ -1316,9 +1388,11 @@ class FarmBridgeController extends Controller
             'needed_date' => 'required|date|after:today',
             'delivery_location' => 'required|string|max:500',
             'required_grade' => 'nullable|string|max:50',
+            'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
         ]);
 
         $buyer = Auth::user();
+        $paymentMethod = $request->input('payment_method', 'bank_transfer');
 
         $commodity = $this->resolveOrCreateCommodity(
             $request->input('commodity_id'),
@@ -1333,7 +1407,7 @@ class FarmBridgeController extends Controller
         );
         $systemUnitPrice = $pricing['total_unit_price'];
 
-        $demand = DB::transaction(function () use ($request, $buyer, $commodity, $systemUnitPrice) {
+        $demand = DB::transaction(function () use ($request, $buyer, $commodity, $systemUnitPrice, $paymentMethod) {
             $demand = BuyerDemand::create([
                 'buyer_id' => $buyer->id,
                 'commodity_id' => $commodity->id,
@@ -1360,6 +1434,7 @@ class FarmBridgeController extends Controller
                 'payment_reference' => 'PAY-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
                 'amount' => (float) $request->required_quantity * $systemUnitPrice,
                 'payment_type' => 'collective',
+                'payment_method' => $paymentMethod,
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
@@ -1373,12 +1448,134 @@ class FarmBridgeController extends Controller
         $priceFmt = number_format($systemUnitPrice, 0, ',', '.');
         $marketFmt = number_format($pricing['market_price'], 0, ',', '.');
         $shipFmt = number_format($pricing['shipping_per_unit'], 0, ',', '.');
+        $methodLabel = Payment::METHODS[$paymentMethod] ?? strtoupper($paymentMethod);
 
-        return redirect()->back()->with('success', "Permintaan kolektif {$commodity->name} dipasang! Harga sistem Rp {$priceFmt}/{$unitLabel} (Acuan Pasar Rp {$marketFmt} + Ongkir Rp {$shipFmt}).");
+        return redirect()->back()->with('success', "Permintaan kolektif {$commodity->name} dipasang via {$methodLabel}! Harga sistem Rp {$priceFmt}/{$unitLabel} (Acuan Pasar Rp {$marketFmt} + Ongkir Rp {$shipFmt}).");
+    }
+
+    /**
+     * Sinkronisasi otomatis semua Rencana Panen yang sudah tiba waktunya (estimated_harvest_date <= hari ini) ke Marketplace ProductListing
+     */
+    private function syncMaturedHarvestPlansToProducts(): array
+    {
+        $converted = [];
+
+        $duePlans = HarvestPlan::with(['commodity', 'farmer'])
+            ->whereIn('status', ['published', 'partially_allocated'])
+            ->where('available_quantity', '>', 0)
+            ->whereDate('estimated_harvest_date', '<=', now()->toDateString())
+            ->get();
+
+        foreach ($duePlans as $plan) {
+            $listing = $this->syncSingleHarvestPlanToProduct($plan);
+            if ($listing) {
+                $converted[] = $listing;
+            }
+        }
+
+        return $converted;
+    }
+
+    /**
+     * Konversi satu Rencana Panen jatuh tempo menjadi ProductListing Marketplace yang terhubung dengan penjualan
+     */
+    private function syncSingleHarvestPlanToProduct(HarvestPlan $plan): ?ProductListing
+    {
+        return DB::transaction(function () use ($plan) {
+            $lockedPlan = HarvestPlan::with('commodity')
+                ->where('id', $plan->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$lockedPlan || (float) $lockedPlan->available_quantity <= 0) {
+                return null;
+            }
+
+            if ($lockedPlan->estimated_harvest_date && $lockedPlan->estimated_harvest_date->startOfDay()->isFuture()) {
+                return null;
+            }
+
+            $existingListing = ProductListing::withTrashed()
+                ->where('harvest_plan_id', $lockedPlan->id)
+                ->first();
+
+            if ($existingListing) {
+                if ($lockedPlan->status !== 'harvested') {
+                    $lockedPlan->status = 'harvested';
+                    $lockedPlan->save();
+                }
+                return null;
+            }
+
+            $unitPrice = (float) ($lockedPlan->target_price ?? 0);
+            if ($unitPrice <= 0) {
+                $latestRef = PriceReference::where('commodity_id', $lockedPlan->commodity_id)
+                    ->latest('recorded_at')
+                    ->latest('id')
+                    ->first();
+                $unitPrice = $latestRef ? (float) $latestRef->price : 15000.0;
+            }
+
+            $gradePart = $lockedPlan->grade ? " ({$lockedPlan->grade})" : '';
+            $commodityName = $lockedPlan->commodity->name ?? 'Komoditas';
+
+            $listing = ProductListing::create([
+                'farmer_id' => $lockedPlan->farmer_id,
+                'commodity_id' => $lockedPlan->commodity_id,
+                'harvest_plan_id' => $lockedPlan->id,
+                'title' => "Hasil Panen {$commodityName}{$gradePart}",
+                'description' => $lockedPlan->notes ?: ('Otomatis masuk Marketplace sesuai jadwal panen ' . optional($lockedPlan->estimated_harvest_date)->format('d M Y') . '.'),
+                'price_per_unit' => $unitPrice,
+                'initial_quantity' => $lockedPlan->available_quantity,
+                'available_quantity' => $lockedPlan->available_quantity,
+                'grade' => $lockedPlan->grade ?? 'Grade A',
+                'harvest_date' => $lockedPlan->estimated_harvest_date ?? now()->toDateString(),
+                'status' => 'active',
+            ]);
+
+            $lockedPlan->status = 'harvested';
+            $lockedPlan->save();
+
+            return $listing;
+        });
+    }
+
+    /**
+     * Simulasi / trigger waktu panen tiba agar Rencana Panen langsung masuk ke Produk Marketplace
+     */
+    public function simulateHarvestDue(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'marketplace'));
+
+        $request->validate([
+            'harvest_plan_id' => 'required|exists:harvest_plans,id',
+        ]);
+
+        $user = Auth::user();
+        $plan = HarvestPlan::with('commodity')->findOrFail($request->harvest_plan_id);
+
+        if ($plan->farmer_id !== $user->id && !$user->isAdmin()) {
+            return redirect()->back()->with('error', 'Anda tidak memiliki akses untuk memanen rencana panen milik petani lain.');
+        }
+
+        if ((float) $plan->available_quantity <= 0) {
+            return redirect()->back()->with('error', 'Sisa kapasitas rencana panen sudah habis (0).');
+        }
+
+        $plan->estimated_harvest_date = now()->toDateString();
+        $plan->save();
+
+        $listing = $this->syncSingleHarvestPlanToProduct($plan);
+        if (!$listing) {
+            return redirect()->back()->with('error', 'Rencana panen ini sudah pernah diterbitkan ke produk marketplace sebelumnya.');
+        }
+
+        return redirect()->back()->with('success', "Waktu panen tiba! Rencana panen \"{$plan->commodity->name}\" otomatis masuk ke Produk Marketplace ({$listing->title}).");
     }
 
     /**
      * Petani membuat Rencana Panen mandiri (CREATE HarvestPlan) & perbarui Smart Match
+     * Jika tanggal panen <= hari ini, otomatis masuk ke ProductListing Marketplace.
      */
     public function storeHarvestPlan(Request $request)
     {
@@ -1389,6 +1586,7 @@ class FarmBridgeController extends Controller
             'commodity_name' => 'nullable|required_without:commodity_id|string|max:100',
             'commodity_unit' => 'nullable|string|max:30',
             'estimated_quantity' => 'required|numeric|min:1',
+            'target_price' => 'nullable|numeric|min:500',
             'estimated_harvest_date' => 'required|date',
             'grade' => 'nullable|string|max:50',
             'notes' => 'nullable|string|max:500',
@@ -1406,16 +1604,24 @@ class FarmBridgeController extends Controller
             'commodity_id' => $commodity->id,
             'estimated_quantity' => $request->estimated_quantity,
             'available_quantity' => $request->estimated_quantity,
+            'target_price' => $request->input('target_price'),
             'estimated_harvest_date' => $request->estimated_harvest_date,
             'grade' => $request->grade ?? 'Grade A',
             'notes' => $request->notes,
             'status' => 'published',
         ]);
 
+        // Jika waktu panen sudah tiba (hari ini atau terlewat), langsung masuk ke produk marketplace
+        $autoListing = $this->syncSingleHarvestPlanToProduct($plan);
+
         BuyerDemand::where('commodity_id', $commodity->id)
             ->whereIn('status', ['open', 'partially_fulfilled'])
             ->where('deadline_at', '>', now())
             ->each(fn (BuyerDemand $d) => $this->computeMatchesForDemand($d));
+
+        if ($autoListing) {
+            return redirect()->back()->with('success', "Rencana panen \"{$commodity->name}\" sudah masuk jadwal panen & otomatis diterbitkan ke Produk Marketplace!");
+        }
 
         return redirect()->back()->with('success', "Rencana panen \"{$commodity->name}\" ({$plan->estimated_quantity} {$commodity->unit}) berhasil diterbitkan & dicocokkan dengan permintaan!");
     }
@@ -1434,6 +1640,7 @@ class FarmBridgeController extends Controller
             'commodity_unit' => 'nullable|string|max:30',
             'estimated_quantity' => 'required|numeric|min:1',
             'available_quantity' => 'required|numeric|min:0',
+            'target_price' => 'nullable|numeric|min:500',
             'estimated_harvest_date' => 'required|date',
             'grade' => 'nullable|string|max:50',
             'notes' => 'nullable|string|max:500',
@@ -1457,11 +1664,27 @@ class FarmBridgeController extends Controller
             'commodity_id' => $commodity->id,
             'estimated_quantity' => max((float) $request->estimated_quantity, (float) $request->available_quantity),
             'available_quantity' => $request->available_quantity,
+            'target_price' => $request->filled('target_price') ? $request->target_price : $plan->target_price,
             'estimated_harvest_date' => $request->estimated_harvest_date,
             'grade' => $request->grade ?? 'Grade A',
             'notes' => $request->notes,
             'status' => $request->status,
         ]);
+
+        // Sinkronkan ke ProductListing terkait bila sudah masuk Marketplace
+        $linkedListing = ProductListing::where('harvest_plan_id', $plan->id)->first();
+        if ($linkedListing) {
+            $linkedListing->available_quantity = $request->available_quantity;
+            if ((float) $request->available_quantity <= 0 && $linkedListing->status === 'active') {
+                $linkedListing->status = 'sold_out';
+            }
+            if ($request->filled('target_price')) {
+                $linkedListing->price_per_unit = $request->target_price;
+            }
+            $linkedListing->save();
+        } else {
+            $this->syncSingleHarvestPlanToProduct($plan);
+        }
 
         BuyerDemand::where('commodity_id', $commodity->id)
             ->whereIn('status', ['open', 'partially_fulfilled'])
@@ -1641,10 +1864,12 @@ class FarmBridgeController extends Controller
 
         $request->validate([
             'demand_id' => 'required|exists:buyer_demands,id',
+            'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
         ]);
 
         $buyer = Auth::user();
-        $result = DB::transaction(function () use ($request, $buyer) {
+        $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $result = DB::transaction(function () use ($request, $buyer, $paymentMethod) {
             $demand = BuyerDemand::with(['commodity', 'payment'])
                 ->where('id', $request->demand_id)
                 ->lockForUpdate()
@@ -1665,6 +1890,7 @@ class FarmBridgeController extends Controller
                 'payment_reference' => 'PAY-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
                 'amount' => $amount,
                 'payment_type' => 'collective',
+                'payment_method' => $paymentMethod,
                 'status' => 'paid',
                 'paid_at' => now(),
             ]);
@@ -1677,7 +1903,8 @@ class FarmBridgeController extends Controller
         }
 
         $formatted = number_format($result['payment']->amount, 0, ',', '.');
-        return redirect()->back()->with('success', "Pembayaran escrow kolektif Rp {$formatted} berhasil dicatat ({$result['payment']->payment_reference}).");
+        $methodLabel = $result['payment']->payment_method_label;
+        return redirect()->back()->with('success', "Pembayaran escrow kolektif Rp {$formatted} via {$methodLabel} berhasil dicatat ({$result['payment']->payment_reference}).");
     }
 
     /**

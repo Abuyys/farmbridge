@@ -1186,4 +1186,177 @@ class CollectiveOrderWorkflowTest extends TestCase
         ])->assertRedirect(route('farmbridge.index'));
         $this->assertAuthenticatedAs($siti);
     }
+
+    public function test_matured_harvest_plan_automatically_enters_marketplace_products_and_syncs_with_sales(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+
+        // 1. Buat rencana panen masa depan (+5 hari) -> belum otomatis masuk ProductListing
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_name' => 'Timun Organik Jadwal Uji',
+            'commodity_unit' => 'kg',
+            'estimated_quantity' => 80,
+            'target_price' => 24000,
+            'estimated_harvest_date' => now()->addDays(5)->toDateString(),
+            'grade' => 'Grade A',
+            'notes' => 'Dipanen serentak minggu depan.',
+        ])->assertSessionHas('success');
+
+        $commodity = Commodity::where('name', 'Timun Organik Jadwal Uji')->firstOrFail();
+        $plan = HarvestPlan::where('farmer_id', $budi->id)->where('commodity_id', $commodity->id)->firstOrFail();
+        $this->assertEquals('published', $plan->status);
+        $this->assertNull(ProductListing::where('harvest_plan_id', $plan->id)->first());
+
+        // 2. Simulasi waktu panen tiba via simulate-harvest-due -> langsung masuk ProductListing & status harvested
+        $this->actingAs($budi)->post(route('farmbridge.simulate-harvest-due'), [
+            'harvest_plan_id' => $plan->id,
+        ])->assertSessionHas('success');
+
+        $listing = ProductListing::where('harvest_plan_id', $plan->id)->first();
+        $this->assertNotNull($listing);
+        $this->assertEquals('active', $listing->status);
+        $this->assertEquals(80, (float) $listing->available_quantity);
+        $this->assertEquals(24000, (float) $listing->price_per_unit);
+        $this->assertEquals('harvested', $plan->fresh()->status);
+
+        // Mengakses '/' lagi tidak boleh menggandakan ProductListing
+        $this->actingAs($budi)->get('/')->assertStatus(200);
+        $this->assertEquals(1, ProductListing::where('harvest_plan_id', $plan->id)->count());
+
+        // 3. Pembeli membeli 20 kg dari produk hasil panen -> stok ProductListing & HarvestPlan keduanya berkurang 20 kg
+        $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 20,
+            'delivery_address' => 'Gudang Nusantara Bandung',
+            'payment_method' => 'qris',
+        ])->assertSessionHas('success');
+
+        $this->assertEquals(60, (float) $listing->fresh()->available_quantity);
+        $this->assertEquals(60, (float) $plan->fresh()->available_quantity);
+
+        // 4. Rencana panen baru yang tanggal panennya <= hari ini langsung masuk produk saat dibuat
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_name' => 'Bayam Hijau Langsung Panen',
+            'commodity_unit' => 'ikat',
+            'estimated_quantity' => 45,
+            'estimated_harvest_date' => now()->toDateString(),
+            'grade' => 'Grade A',
+        ])->assertSessionHas('success');
+
+        $bayamComm = Commodity::where('name', 'Bayam Hijau Langsung Panen')->firstOrFail();
+        $bayamPlan = HarvestPlan::where('farmer_id', $budi->id)->where('commodity_id', $bayamComm->id)->firstOrFail();
+        $bayamListing = ProductListing::where('harvest_plan_id', $bayamPlan->id)->first();
+        $this->assertNotNull($bayamListing);
+        $this->assertEquals('harvested', $bayamPlan->fresh()->status);
+    }
+
+    public function test_farmer_can_delete_product_even_after_being_ordered_preserving_order_history(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+
+        $this->actingAs($budi)->post(route('farmbridge.create-listing'), [
+            'commodity_name' => 'Terong Ungu Hapus Uji',
+            'commodity_unit' => 'kg',
+            'title' => 'Terong Ungu Siap Hapus',
+            'price_per_unit' => 14000,
+            'initial_quantity' => 50,
+            'grade' => 'Grade A',
+        ])->assertSessionHas('success');
+
+        $listing = ProductListing::where('title', 'Terong Ungu Siap Hapus')->firstOrFail();
+
+        // Pembeli membeli produk ini (tercipta OrderItem) & juga punya item di keranjang
+        $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 3,
+            'delivery_address' => 'Dapur Buyer Hapus Uji',
+        ])->assertSessionHas('success');
+
+        $orderItem = OrderItem::where('product_listing_id', $listing->id)->firstOrFail();
+
+        // Petani tetap bisa menghapus produk yang sudah pernah dibeli
+        $this->actingAs($budi)->post(route('farmbridge.delete-listing'), [
+            'listing_id' => $listing->id,
+        ])->assertSessionHas('success');
+
+        // Produk hilang dari query Marketplace aktif / standar
+        $this->assertNull(ProductListing::find($listing->id));
+
+        // Pembeli yang mengunjungi '/' tidak melihat produk tersebut di marketplace
+        session()->flush();
+        $this->actingAs($buyer)->get('/')->assertStatus(200);
+
+        // Histori OrderItem tetap aman & relasi withTrashed() tetap dapat dibaca tanpa error
+        $reloadedItem = OrderItem::with('productListing')->findOrFail($orderItem->id);
+        $this->assertNotNull($reloadedItem->productListing);
+        $this->assertEquals('Terong Ungu Siap Hapus', $reloadedItem->productListing->title);
+    }
+
+    public function test_payments_support_qris_transfer_virtual_account_ewallet_and_cod(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $commodity = Commodity::where('is_active', true)->firstOrFail();
+        $listing = ProductListing::where('farmer_id', $budi->id)->where('status', 'active')->where('available_quantity', '>=', 15)->firstOrFail();
+
+        // 1. Metode QRIS saat beli langsung
+        $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 2,
+            'delivery_address' => 'Alamat QRIS',
+            'payment_method' => 'qris',
+        ])->assertSessionHas('success');
+        $qrisPay = Payment::latest('id')->firstOrFail();
+        $this->assertEquals('qris', $qrisPay->payment_method);
+
+        // 2. Metode E-Wallet saat checkout keranjang
+        $this->actingAs($buyer)->post(route('farmbridge.cart.add'), [
+            'product_id' => $listing->id,
+            'quantity' => 2,
+        ])->assertSessionHas('success');
+        $this->actingAs($buyer)->post(route('farmbridge.cart.checkout'), [
+            'delivery_address' => 'Alamat E-Wallet',
+            'payment_method' => 'ewallet',
+        ])->assertSessionHas('success');
+        $ewalletPay = Payment::latest('id')->firstOrFail();
+        $this->assertEquals('ewallet', $ewalletPay->payment_method);
+
+        // 3. Metode Virtual Account saat buat permintaan kolektif
+        $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
+            'commodity_id' => $commodity->id,
+            'required_quantity' => 50,
+            'needed_date' => now()->addDays(6)->toDateString(),
+            'delivery_location' => 'Gudang VA Bandung',
+            'payment_method' => 'virtual_account',
+        ])->assertSessionHas('success');
+        $vaPay = Payment::latest('id')->firstOrFail();
+        $this->assertEquals('virtual_account', $vaPay->payment_method);
+
+        // 4. Metode COD pada payDemand & validasi menolak metode tidak sah
+        $legacyDemand = BuyerDemand::create([
+            'buyer_id' => $buyer->id,
+            'commodity_id' => $commodity->id,
+            'required_quantity' => 40,
+            'fulfilled_quantity' => 0,
+            'buyer_price' => 15000,
+            'required_grade' => 'Grade A',
+            'needed_date' => now()->addDays(5)->toDateString(),
+            'deadline_at' => now()->addDays(3),
+            'delivery_location' => 'Gudang COD',
+            'status' => 'open',
+        ]);
+
+        $this->actingAs($buyer)->post(route('farmbridge.pay-demand'), [
+            'demand_id' => $legacyDemand->id,
+            'payment_method' => 'bitcoin',
+        ])->assertSessionHasErrors('payment_method');
+
+        $this->actingAs($buyer)->post(route('farmbridge.pay-demand'), [
+            'demand_id' => $legacyDemand->id,
+            'payment_method' => 'cod',
+        ])->assertSessionHas('success');
+        $this->assertEquals('cod', Payment::where('buyer_demand_id', $legacyDemand->id)->firstOrFail()->payment_method);
+    }
 }

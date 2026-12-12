@@ -35,7 +35,7 @@ class OrderItem extends Model
 
     public function productListing()
     {
-        return $this->belongsTo(ProductListing::class);
+        return $this->belongsTo(ProductListing::class)->withTrashed();
     }
 
     public function farmerPayout()

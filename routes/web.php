@@ -31,9 +31,10 @@ Route::middleware('auth')->group(function () {
         ->middleware('role:buyer,admin')
         ->name('profile.buyer.update');
 
-    // Helper Simulasi SLA & Deadline untuk pengujian
+    // Helper Simulasi SLA, Deadline, & Jatuh Tempo Panen untuk pengujian
     Route::post('/simulate-sla', [FarmBridgeController::class, 'simulateSla'])->name('farmbridge.simulate-sla');
     Route::post('/simulate-deadline', [FarmBridgeController::class, 'simulateDemandDeadline'])->name('farmbridge.simulate-deadline');
+    Route::post('/simulate-harvest-due', [FarmBridgeController::class, 'simulateHarvestDue'])->name('farmbridge.simulate-harvest-due');
 });
 
 // Fitur Petani (role:farmer atau admin)

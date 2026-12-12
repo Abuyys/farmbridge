@@ -14,6 +14,7 @@ class HarvestPlan extends Model
         'commodity_id',
         'estimated_quantity',
         'available_quantity',
+        'target_price',
         'estimated_harvest_date',
         'grade',
         'notes',
@@ -23,6 +24,7 @@ class HarvestPlan extends Model
     protected $casts = [
         'estimated_quantity' => 'decimal:2',
         'available_quantity' => 'decimal:2',
+        'target_price' => 'decimal:2',
         'estimated_harvest_date' => 'date',
     ];
 
@@ -39,5 +41,10 @@ class HarvestPlan extends Model
     public function collectiveBatchItems()
     {
         return $this->hasMany(CollectiveBatchItem::class);
+    }
+
+    public function productListing()
+    {
+        return $this->hasOne(ProductListing::class);
     }
 }
