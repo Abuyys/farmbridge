@@ -3,25 +3,17 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Masuk — FarmBridge</title>
+    <title>Login — FarmBridge</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
             theme: {
                 extend: {
                     colors: {
-                        ground: '#F2F6F4',
-                        surface: '#FFFFFF',
-                        brand: '#047857',
-                        'brand-hover': '#065F46',
-                        'brand-bright': '#10B981',
-                        'brand-soft': '#D1FAE5',
-                        wallet: '#075985',
-                        'wallet-soft': '#E0F2FE',
-                        coral: '#B91C1C',
-                        'coral-soft': '#FEE2E2',
-                        amber: '#B45309',
-                        'amber-soft': '#FEF3C7',
+                        brand: '#075C46',
+                        'brand-hover': '#054434',
+                        'brand-bright': '#0D8A6A',
+                        'brand-soft': '#ECFDF5',
                         ink: '#0F172A',
                         'ink-muted': '#475569',
                         line: '#E2E8F0'
@@ -41,301 +33,190 @@
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
         [x-cloak] { display: none !important; }
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+        .card-enter {
+            animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(18px) scale(0.985); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
     </style>
 </head>
-<body class="bg-ground text-ink antialiased min-h-screen flex flex-col lg:flex-row">
+<body class="relative min-h-screen bg-[#ECFDF5] text-ink antialiased flex flex-col justify-between overflow-x-hidden">
 
-    <!-- Kolom Kiri: Panel Visual & Branding (Desktop) -->
-    <aside class="hidden lg:flex lg:w-[45%] bg-gradient-to-br from-emerald-900 via-brand to-teal-900 text-white relative overflow-hidden flex-col justify-between p-10 xl:p-12">
-        <!-- Subtle Dot Grid Pattern -->
-        <svg class="absolute inset-0 w-full h-full opacity-[0.06] pointer-events-none" xmlns="http://www.w3.org/2000/svg">
+    <!-- Latar Pemandangan Petani & Sawah Terasering (#075C46) -->
+    <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none">
+        <svg class="w-full h-full object-cover" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
             <defs>
-                <pattern id="login-dots" width="24" height="24" patternUnits="userSpaceOnUse">
-                    <circle cx="2" cy="2" r="1.5" fill="currentColor" />
-                </pattern>
+                <linearGradient id="skyAuth" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#FFFFFF" />
+                    <stop offset="55%" stop-color="#ECFDF5" />
+                    <stop offset="100%" stop-color="#CBEFE0" />
+                </linearGradient>
+                <radialGradient id="sunGlow" cx="72%" cy="28%" r="42%">
+                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+                    <stop offset="45%" stop-color="#D1FAE5" stop-opacity="0.55" />
+                    <stop offset="100%" stop-color="#ECFDF5" stop-opacity="0" />
+                </radialGradient>
+                <linearGradient id="hillFar" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#8FD4BE" />
+                    <stop offset="100%" stop-color="#4AA78B" />
+                </linearGradient>
+                <linearGradient id="hillMid" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#0D8A6A" />
+                    <stop offset="100%" stop-color="#075C46" />
+                </linearGradient>
+                <linearGradient id="hillNear" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#075C46" />
+                    <stop offset="100%" stop-color="#043A2C" />
+                </linearGradient>
             </defs>
-            <rect width="100%" height="100%" fill="url(#login-dots)" />
+
+            <rect width="1440" height="900" fill="url(#skyAuth)" />
+            <rect width="1440" height="900" fill="url(#sunGlow)" />
+
+            <!-- Pegunungan Jauh -->
+            <path d="M0 440 Q260 350 540 415 T1100 370 T1440 410 L1440 900 L0 900 Z" fill="url(#hillFar)" opacity="0.45" />
+
+            <!-- Terasering Bukit Tengah -->
+            <path d="M0 530 Q360 440 760 510 T1440 465 L1440 900 L0 900 Z" fill="url(#hillMid)" opacity="0.82" />
+            <path d="M0 575 Q370 490 770 555 T1440 515" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2" />
+            <path d="M0 620 Q380 540 780 600 T1440 565" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2" />
+
+            <!-- Lahan Depan -->
+            <path d="M0 665 Q420 595 880 660 T1440 615 L1440 900 L0 900 Z" fill="url(#hillNear)" />
+            <path d="M0 725 Q460 665 920 720 T1440 685" fill="none" stroke="#34D399" stroke-opacity="0.16" stroke-width="2" />
+            <path d="M0 790 Q500 740 980 785 T1440 755" fill="none" stroke="#34D399" stroke-opacity="0.12" stroke-width="2" />
+
+            <!-- Siluet Petani Bertopi Caping di Sisi Kiri Lahan -->
+            <g transform="translate(155, 520)" fill="#032C21">
+                <!-- Bayangan pijakan -->
+                <ellipse cx="48" cy="142" rx="44" ry="8" fill="#021E17" opacity="0.45" />
+                <!-- Kaki -->
+                <path d="M36 96 L28 140 L37 141 L46 100 Z" />
+                <path d="M56 96 L64 140 L55 141 L47 100 Z" />
+                <!-- Badan sedikit membungkuk memanen -->
+                <path d="M31 50 Q48 44 63 54 L60 98 L33 98 Z" />
+                <!-- Lengan memegang keranjang panen -->
+                <path d="M58 56 Q77 66 80 82 L71 84 Q68 72 54 65 Z" />
+                <!-- Keranjang hasil panen -->
+                <path d="M68 79 L96 79 L91 102 L73 102 Z" fill="#054434" />
+                <path d="M71 79 Q82 68 93 79 Z" fill="#0D8A6A" />
+                <!-- Kepala & Caping Petani -->
+                <circle cx="51" cy="39" r="9" />
+                <path d="M23 35 L52 17 L81 35 Q52 39 23 35 Z" />
+            </g>
+
+            <!-- Rumpun Tanaman Panen di Sisi Kanan -->
+            <g transform="translate(1150, 625)" fill="#043528" opacity="0.85">
+                <path d="M20 90 Q10 45 0 20 Q18 42 28 88 Z" />
+                <path d="M30 90 Q32 38 38 10 Q42 42 38 88 Z" />
+                <path d="M40 90 Q54 45 72 24 Q55 52 46 90 Z" />
+                <path d="M76 92 Q68 54 62 32 Q76 52 84 90 Z" />
+                <path d="M86 92 Q96 48 112 28 Q98 56 92 92 Z" />
+            </g>
         </svg>
-        <!-- Soft Radial Glows -->
-        <div class="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-brand-bright/25 blur-3xl pointer-events-none"></div>
-        <div class="absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-amber/20 blur-3xl pointer-events-none"></div>
+    </div>
 
-        <!-- Top Brand -->
-        <div class="relative z-10 flex items-center gap-3">
-            <div class="w-11 h-11 rounded-full bg-white text-brand flex items-center justify-center shadow-sm">
-                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9m0 0c0-2.5-2-4.5-4.5-4.5" />
-                </svg>
-            </div>
-            <div>
-                <div class="font-display font-extrabold text-xl tracking-tight leading-none">FarmBridge</div>
-                <div class="text-xs text-white/80 mt-1">Marketplace &amp; Pasokan Kolektif Petani</div>
-            </div>
-        </div>
-
-        <!-- Center Value Proposition & Trust Points -->
-        <div class="relative z-10 space-y-6 my-auto py-8">
-            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-bold">
-                <svg class="w-4 h-4 text-brand-soft" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Terhubung Langsung ke Kebun Mitra</span>
-            </div>
-
-            <h2 class="font-display font-extrabold text-3xl xl:text-4xl leading-tight tracking-tight">
-                Pasokan Segar dari Petani, Transparan hingga Dapur Anda.
-            </h2>
-
-            <div class="space-y-3.5 pt-2">
-                <div class="flex items-start gap-3 bg-white/10 border border-white/10 rounded-2xl p-3.5 backdrop-blur-xs">
-                    <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5 text-brand-soft" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614m-16.5 0a3.004 3.004 0 01-.621-4.72L4.318 3.44A1.5 1.5 0 015.378 3h13.243a1.5 1.5 0 011.06.44l1.19 1.189a3 3 0 01-.621 4.72m-13.5 8.65h3.75a.75.75 0 00.75-.75V13.5a.75.75 0 00-.75-.75H6.75a.75.75 0 00-.75.75v3.75c0 .415.336.75.75.75z" />
-                        </svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-bold">Tanpa Perantara Panjang</div>
-                        <div class="text-xs text-white/80">Jual beli hasil panen langsung antara petani mitra dan pembeli.</div>
-                    </div>
-                </div>
-
-                <div class="flex items-start gap-3 bg-white/10 border border-white/10 rounded-2xl p-3.5 backdrop-blur-xs">
-                    <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5 text-amber-soft" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
-                        </svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-bold">Harga Acuan Transparan (PIHPS)</div>
-                        <div class="text-xs text-white/80">Standar harga pasar induk yang adil bagi petani maupun restoran.</div>
-                    </div>
-                </div>
-
-                <div class="flex items-start gap-3 bg-white/10 border border-white/10 rounded-2xl p-3.5 backdrop-blur-xs">
-                    <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                        <svg class="w-5 h-5 text-wallet-soft" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
-                        </svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-bold">Escrow &amp; Refund Otomatis</div>
-                        <div class="text-xs text-white/80">Dana aman di rekening bersama hingga pesanan dikonfirmasi tiba.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Bottom Caption -->
-        <div class="relative z-10 text-xs text-white/75 flex items-center justify-between">
-            <span>Ekosistem Agribisnis Digital Indonesia</span>
-            <span>Terlindungi Escrow</span>
-        </div>
-    </aside>
-
-    <!-- Kolom Kanan: Area Form Bersih -->
-    <main class="flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-12 overflow-y-auto"
-          x-data="{
-              showPass: false,
-              showDemo: false,
-              email: @js(old('email', '')),
-              password: '',
-              fillDemo(demoEmail) {
-                  this.email = demoEmail;
-                  this.password = 'password';
-              }
-          }">
-
-        <!-- Navigasi Atas -->
-        <div class="max-w-md w-full mx-auto flex items-center justify-between gap-4">
-            <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 lg:hidden">
-                <div class="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shadow-sm">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <!-- Header Pill Mengambang (Senada dengan Landing Page) -->
+    <header class="pt-5 px-4 sm:px-6 z-20">
+        <div class="max-w-4xl mx-auto bg-white/80 backdrop-blur-xl border border-white/80 rounded-full px-4 sm:px-6 py-2.5 shadow-[0_10px_30px_rgba(7,92,70,0.10)] flex items-center justify-between gap-3">
+            <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 shrink-0">
+                <div class="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                     </svg>
                 </div>
-                <span class="font-display font-extrabold text-lg text-ink">Farm<span class="text-brand">Bridge</span></span>
+                <span class="font-display font-extrabold text-base tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
             </a>
 
-            <a href="{{ route('farmbridge.index') }}"
-               class="inline-flex items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-brand transition-colors ml-auto lg:ml-0">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
-                </svg>
-                <span>Kembali ke Beranda</span>
-            </a>
+            <div class="inline-flex items-center p-1 rounded-full bg-slate-100/80 border border-slate-200/70">
+                <span class="px-4 py-1.5 rounded-full bg-brand text-white text-xs font-bold shadow-xs">Login</span>
+                <a href="{{ route('register') }}" class="px-4 py-1.5 rounded-full text-xs font-bold text-ink hover:text-brand transition-colors">Sign Up</a>
+            </div>
         </div>
+    </header>
 
-        <!-- Form Card -->
-        <div class="max-w-md w-full mx-auto my-auto py-8">
-            <div class="mb-6">
-                <h1 class="font-display font-extrabold text-2xl sm:text-3xl text-ink tracking-tight">Selamat Datang Kembali</h1>
-                <p class="text-xs sm:text-sm text-ink-muted mt-1.5">
-                    Belum punya akun FarmBridge?
-                    <a href="{{ route('register') }}" class="font-bold text-brand hover:text-brand-hover hover:underline">Daftar sekarang</a>
-                </p>
+    <!-- Kartu Login Transparan Putih di Tengah -->
+    <main class="flex-1 flex items-center justify-center px-4 py-10 z-10"
+          x-data="{ showPass: false }">
+        <div class="card-enter w-full max-w-[400px] bg-white/75 backdrop-blur-2xl border border-white/80 rounded-[32px] p-7 sm:p-9 shadow-[0_24px_64px_-12px_rgba(7,92,70,0.22)]">
+
+            <div class="text-center mb-7">
+                <h1 class="font-display font-extrabold text-2xl sm:text-[28px] tracking-tight text-ink">Login</h1>
             </div>
 
-            <div class="bg-surface rounded-3xl border border-line p-6 sm:p-8 shadow-sm">
-                @if(session('error'))
-                    <div data-auto-dismiss="4000" class="mb-4 p-3.5 rounded-2xl bg-coral-soft border border-coral/30 text-xs font-semibold text-coral flex items-center gap-2 transition-opacity duration-300">
-                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-                        </svg>
-                        <span>{{ session('error') }}</span>
-                    </div>
-                @endif
-
-                @if(session('success'))
-                    <div data-auto-dismiss="4000" class="mb-4 p-3.5 rounded-2xl bg-brand-soft border border-brand/30 text-xs font-semibold text-brand flex items-center gap-2 transition-opacity duration-300">
-                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span>{{ session('success') }}</span>
-                    </div>
-                @endif
-
-                <script>
-                    document.querySelectorAll('[data-auto-dismiss]').forEach(function (el) {
-                        var ms = parseInt(el.getAttribute('data-auto-dismiss'), 10) || 4000;
-                        setTimeout(function () {
-                            el.style.opacity = '0';
-                            setTimeout(function () { el.remove(); }, 300);
-                        }, ms);
-                    });
-                </script>
-
-                <form action="{{ route('login.attempt') }}" method="POST" class="space-y-4">
-                    @csrf
-
-                    <!-- Email -->
-                    <div>
-                        <label for="email" class="block text-xs font-bold text-ink uppercase tracking-wider mb-1.5">Alamat Email</label>
-                        <div class="relative">
-                            <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
-                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
-                                </svg>
-                            </span>
-                            <input id="email" name="email" type="email" x-model="email" required autofocus
-                                   placeholder="contoh@farmbridge.com"
-                                   class="w-full pl-10 pr-4 py-2.5 rounded-xl border {{ $errors->has('email') ? 'border-coral bg-coral-soft/30' : 'border-line' }} text-sm text-ink focus:ring-2 focus:ring-brand focus:border-brand">
-                        </div>
-                        @error('email')
-                            <p class="mt-1 text-xs text-coral font-medium">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <!-- Password with Show/Hide -->
-                    <div>
-                        <label for="password" class="block text-xs font-bold text-ink uppercase tracking-wider mb-1.5">Password</label>
-                        <div class="relative">
-                            <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none">
-                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                                </svg>
-                            </span>
-                            <input id="password" name="password" :type="showPass ? 'text' : 'password'" x-model="password" required
-                                   placeholder="Masukkan password Anda"
-                                   class="w-full pl-10 pr-11 py-2.5 rounded-xl border {{ $errors->has('password') ? 'border-coral bg-coral-soft/30' : 'border-line' }} text-sm text-ink focus:ring-2 focus:ring-brand focus:border-brand">
-                            <button type="button" @click="showPass = !showPass"
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink p-1"
-                                    :title="showPass ? 'Sembunyikan password' : 'Lihat password'">
-                                <svg x-show="!showPass" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                </svg>
-                                <svg x-show="showPass" x-cloak class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
-                                </svg>
-                            </button>
-                        </div>
-                        @error('password')
-                            <p class="mt-1 text-xs text-coral font-medium">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div class="flex items-center justify-between text-xs pt-1">
-                        <label class="inline-flex items-center gap-2 cursor-pointer text-ink-muted">
-                            <input type="checkbox" name="remember" class="rounded border-line text-brand focus:ring-brand">
-                            <span>Ingat saya</span>
-                        </label>
-                    </div>
-
-                    <button type="submit"
-                            class="w-full py-3 px-4 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-sm shadow-sm transition-colors">
-                        Masuk ke FarmBridge
-                    </button>
-                </form>
-
-                <!-- Accordion Akun Demo (Bersih + Tombol Isi Otomatis) -->
-                <div class="mt-6 pt-5 border-t border-line">
-                    <button type="button"
-                            @click="showDemo = !showDemo"
-                            class="w-full flex items-center justify-between text-xs font-bold text-ink-muted hover:text-ink transition-colors">
-                        <span class="inline-flex items-center gap-1.5">
-                            <svg class="w-4 h-4 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
-                            </svg>
-                            <span>Lihat Akun Demo (Password: <code class="text-brand font-mono">password</code>)</span>
-                        </span>
-                        <svg class="w-4 h-4 transition-transform duration-200" :class="showDemo ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-                        </svg>
-                    </button>
-
-                    <div x-show="showDemo" x-cloak x-transition class="mt-3 space-y-2 text-xs">
-                        <div class="flex items-center justify-between gap-2 bg-ground px-3 py-2 rounded-xl border border-line">
-                            <div class="min-w-0">
-                                <div class="font-bold text-ink">Petani 1 (Pak Budi)</div>
-                                <div class="font-mono text-[11px] text-ink-muted truncate">petani@farmbridge.com</div>
-                            </div>
-                            <button type="button" @click="fillDemo('petani@farmbridge.com')"
-                                    class="px-3 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white font-bold text-[11px] shrink-0 transition-colors">
-                                Isi Otomatis
-                            </button>
-                        </div>
-
-                        <div class="flex items-center justify-between gap-2 bg-ground px-3 py-2 rounded-xl border border-line">
-                            <div class="min-w-0">
-                                <div class="font-bold text-ink">Petani 2 (Bu Siti)</div>
-                                <div class="font-mono text-[11px] text-ink-muted truncate">siti@farmbridge.com</div>
-                            </div>
-                            <button type="button" @click="fillDemo('siti@farmbridge.com')"
-                                    class="px-3 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white font-bold text-[11px] shrink-0 transition-colors">
-                                Isi Otomatis
-                            </button>
-                        </div>
-
-                        <div class="flex items-center justify-between gap-2 bg-ground px-3 py-2 rounded-xl border border-line">
-                            <div class="min-w-0">
-                                <div class="font-bold text-ink">Pembeli (Restoran)</div>
-                                <div class="font-mono text-[11px] text-ink-muted truncate">buyer@farmbridge.com</div>
-                            </div>
-                            <button type="button" @click="fillDemo('buyer@farmbridge.com')"
-                                    class="px-3 py-1.5 rounded-full bg-wallet-soft hover:bg-wallet text-wallet hover:text-white font-bold text-[11px] shrink-0 transition-colors">
-                                Isi Otomatis
-                            </button>
-                        </div>
-
-                        <div class="flex items-center justify-between gap-2 bg-ground px-3 py-2 rounded-xl border border-line">
-                            <div class="min-w-0">
-                                <div class="font-bold text-ink">Admin Platform</div>
-                                <div class="font-mono text-[11px] text-ink-muted truncate">admin@farmbridge.com</div>
-                            </div>
-                            <button type="button" @click="fillDemo('admin@farmbridge.com')"
-                                    class="px-3 py-1.5 rounded-full bg-surface hover:bg-ink text-ink hover:text-white border border-line font-bold text-[11px] shrink-0 transition-colors">
-                                Isi Otomatis
-                            </button>
-                        </div>
-                    </div>
+            @if(session('error'))
+                <div data-auto-dismiss="4000" class="mb-4 px-4 py-3 rounded-2xl bg-red-50/90 border border-red-200 text-xs font-semibold text-red-700 text-center transition-opacity duration-300">
+                    {{ session('error') }}
                 </div>
-            </div>
-        </div>
+            @endif
 
-        <div class="max-w-md w-full mx-auto text-[11px] text-ink-muted text-center lg:text-left">
-            &copy; {{ date('Y') }} FarmBridge · Transaksi Dilindungi Escrow
+            @if(session('success'))
+                <div data-auto-dismiss="4000" class="mb-4 px-4 py-3 rounded-2xl bg-brand-soft/90 border border-brand/20 text-xs font-semibold text-brand text-center transition-opacity duration-300">
+                    {{ session('success') }}
+                </div>
+            @endif
+
+            <script>
+                document.querySelectorAll('[data-auto-dismiss]').forEach(function (el) {
+                    var ms = parseInt(el.getAttribute('data-auto-dismiss'), 10) || 4000;
+                    setTimeout(function () {
+                        el.style.opacity = '0';
+                        setTimeout(function () { el.remove(); }, 300);
+                    }, ms);
+                });
+            </script>
+
+            <form action="{{ route('login.attempt') }}" method="POST" class="space-y-4">
+                @csrf
+
+                <div>
+                    <label for="email" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Email</label>
+                    <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus
+                           placeholder="nama@email.com"
+                           class="w-full px-4 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('email') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
+                    @error('email')
+                        <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div>
+                    <label for="password" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Password</label>
+                    <div class="relative">
+                        <input id="password" name="password" :type="showPass ? 'text' : 'password'" required
+                               placeholder="••••••••"
+                               class="w-full pl-4 pr-14 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('password') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
+                        <button type="button" @click="showPass = !showPass"
+                                class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-ink-muted hover:text-brand transition-colors"
+                                x-text="showPass ? 'Hide' : 'Show'"></button>
+                    </div>
+                    @error('password')
+                        <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="flex items-center justify-between pt-0.5 text-xs">
+                    <label class="inline-flex items-center gap-2 cursor-pointer text-ink-muted">
+                        <input type="checkbox" name="remember" class="rounded border-slate-300 text-brand focus:ring-brand">
+                        <span>Remember me</span>
+                    </label>
+                    <a href="{{ route('register') }}" class="font-bold text-brand hover:underline">Sign Up</a>
+                </div>
+
+                <button type="submit"
+                        class="w-full mt-2 py-3.5 px-6 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.98]">
+                    Login
+                </button>
+            </form>
         </div>
     </main>
+
+    <div class="h-6"></div>
 
 </body>
 </html>
