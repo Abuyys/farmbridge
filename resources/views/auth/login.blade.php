@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -47,6 +47,8 @@
     </style>
 </head>
 <body class="relative min-h-screen bg-[#ECFDF5] text-ink antialiased flex flex-col justify-between overflow-x-hidden">
+
+    @include('partials.toast')
 
     <!-- Latar Pemandangan Petani & Sawah Terasering (#075C46) -->
     <div class="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none">
@@ -150,35 +152,13 @@
                 <h1 class="font-display font-extrabold text-2xl sm:text-[28px] tracking-tight text-ink">Login</h1>
             </div>
 
-            @if(session('error'))
-                <div data-auto-dismiss="4000" class="mb-4 px-4 py-3 rounded-2xl bg-red-50/90 border border-red-200 text-xs font-semibold text-red-700 text-center transition-opacity duration-300">
-                    {{ session('error') }}
-                </div>
-            @endif
-
-            @if(session('success'))
-                <div data-auto-dismiss="4000" class="mb-4 px-4 py-3 rounded-2xl bg-brand-soft/90 border border-brand/20 text-xs font-semibold text-brand text-center transition-opacity duration-300">
-                    {{ session('success') }}
-                </div>
-            @endif
-
-            <script>
-                document.querySelectorAll('[data-auto-dismiss]').forEach(function (el) {
-                    var ms = parseInt(el.getAttribute('data-auto-dismiss'), 10) || 4000;
-                    setTimeout(function () {
-                        el.style.opacity = '0';
-                        setTimeout(function () { el.remove(); }, 300);
-                    }, ms);
-                });
-            </script>
-
             <form action="{{ route('login.attempt') }}" method="POST" class="space-y-4">
                 @csrf
 
                 <div>
                     <label for="email" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Email</label>
                     <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus
-                           placeholder="nama@email.com"
+                           placeholder="name@email.com"
                            class="w-full px-4 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('email') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
                     @error('email')
                         <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>

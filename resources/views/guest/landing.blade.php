@@ -4,7 +4,7 @@
     $allPriceCount = isset($priceReferences) ? $priceReferences->count() : 0;
 @endphp
 <!DOCTYPE html>
-<html lang="id" class="scroll-smooth">
+<html lang="en" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -138,6 +138,8 @@
 <body class="bg-white text-ink font-body antialiased flex flex-col min-h-screen"
       x-data="landingNav()">
 
+    @include('partials.toast')
+
     <!-- 1. Floating Pill Header (Logo + FarmBridge di Kiri, Login & Sign Up di Pojok Kanan) -->
     <div class="sticky top-4 z-40 px-4 sm:px-6 pointer-events-none">
         <header class="pointer-events-auto max-w-4xl mx-auto bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full px-4 sm:px-6 py-2.5 shadow-[0_10px_30px_rgba(15,23,42,0.08)]">
@@ -167,24 +169,6 @@
         </header>
     </div>
 
-    <!-- Flash Notifications -->
-    <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-2 empty:hidden">
-        @if(session('success'))
-            <div x-data="{ show: true }" x-init="setTimeout(() => show = false, 4500)" x-show="show" x-transition
-                 class="p-3.5 rounded-2xl bg-brand text-white shadow-sm flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold">
-                <span>{{ session('success') }}</span>
-                <button type="button" @click="show = false" class="text-white/80 hover:text-white font-bold text-lg leading-none">&times;</button>
-            </div>
-        @endif
-        @if(session('error'))
-            <div x-data="{ show: true }" x-init="setTimeout(() => show = false, 4500)" x-show="show" x-transition
-                 class="p-3.5 rounded-2xl bg-red-700 text-white shadow-sm flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold">
-                <span>{{ session('error') }}</span>
-                <button type="button" @click="show = false" class="text-white/80 hover:text-white font-bold text-lg leading-none">&times;</button>
-            </div>
-        @endif
-    </div>
-
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-8 pb-10 space-y-12">
 
         <!-- 2. Centered Minimalist White Hero -->
@@ -210,7 +194,7 @@
 
         <!-- Unified Sticky Pill Bar (Satu Card + Animasi Sliding Hijau Tua Saat Scroll / Dilewati) -->
         <div class="sticky top-[78px] z-30 flex justify-center pointer-events-none">
-            <nav aria-label="Navigasi Seksi"
+            <nav aria-label="Section Navigation"
                  @mouseleave="setHover(null)"
                  class="pointer-events-auto relative inline-flex items-center p-1.5 rounded-full bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_10px_28px_rgba(15,23,42,0.08)]">
                 <!-- Sliding Active Indicator (#075C46) -->
@@ -250,7 +234,7 @@
         <section id="katalog" class="space-y-4 scroll-mt-36 scroll-reveal">
             <div class="flex flex-col md:flex-row md:items-end justify-between gap-3">
                 <div>
-                    <h2 class="font-display font-extrabold text-xl text-ink">Katalog Hasil Panen Segar</h2>
+                    <h2 class="font-display font-extrabold text-xl text-ink">Fresh Harvest Catalog</h2>
                 </div>
 
                 <!-- Search Form -->
@@ -269,7 +253,7 @@
                         <input type="text"
                                name="q"
                                value="{{ $filters['q'] ?? '' }}"
-                               placeholder="Cari cabai, Lembang, Pak Budi..."
+                               placeholder="Search chili, Lembang, farmer name..."
                                class="w-full pl-10 pr-3.5 py-2 rounded-full bg-white border border-line text-xs text-ink focus:ring-2 focus:ring-brand focus:border-brand">
                     </div>
                     <button type="button"
@@ -285,7 +269,7 @@
             <div class="flex items-center gap-2 overflow-x-auto pb-1">
                 <a href="{{ route('farmbridge.index', array_filter(['q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}#katalog"
                    class="px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-white text-ink border-line hover:bg-brand-soft hover:text-brand' }}">
-                    Semua
+                    All
                 </a>
                 @foreach($commodities as $c)
                     @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
@@ -303,21 +287,21 @@
                 <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
                 <input type="hidden" name="commodity" value="{{ $filters['commodity'] ?? '' }}">
                 <div>
-                    <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Grade Mutu</label>
-                    <input type="text" name="grade" value="{{ $filters['grade'] ?? '' }}" placeholder="Misal: Grade A"
+                    <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Quality Grade</label>
+                    <input type="text" name="grade" value="{{ $filters['grade'] ?? '' }}" placeholder="e.g., Grade A"
                            class="w-full px-3.5 py-2 rounded-xl border border-line text-xs text-ink focus:ring-2 focus:ring-brand focus:border-brand">
                 </div>
                 <div>
-                    <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Urutkan</label>
+                    <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Sort By</label>
                     <select name="sort" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs text-ink focus:ring-2 focus:ring-brand focus:border-brand">
-                        <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Terbaru</option>
-                        <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Harga Termurah</option>
-                        <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Harga Termahal</option>
+                        <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Latest</option>
+                        <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Lowest Price</option>
+                        <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Highest Price</option>
                     </select>
                 </div>
                 <div class="sm:col-span-2 flex items-center gap-2">
                     <button type="submit" class="flex-1 px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-xs transition-colors">
-                        Terapkan
+                        Apply
                     </button>
                     @if($hasActiveMarketFilters)
                         <a href="{{ route('farmbridge.index') }}#katalog" class="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-ink font-bold text-xs transition-colors">
@@ -358,10 +342,10 @@
                             <div>
                                 <div class="flex items-center justify-between text-xs">
                                     <span class="font-semibold text-ink-muted truncate">
-                                        {{ $prod->farmer->farmerProfile->farm_name ?? $prod->farmer->name ?? 'Petani Mitra' }}
+                                        {{ $prod->farmer->farmerProfile->farm_name ?? $prod->farmer->name ?? 'Partner Farmer' }}
                                     </span>
                                     <span class="text-ink-muted font-semibold tabular-nums shrink-0">
-                                        Stok {{ number_format($prod->available_quantity, 0, ',', '.') }} {{ $prod->commodity->unit }}
+                                        Stock {{ number_format($prod->available_quantity, 0, ',', '.') }} {{ $prod->commodity->unit }}
                                     </span>
                                 </div>
                                 <h3 class="font-display font-bold text-base text-ink mt-1 line-clamp-2">{{ $prod->title }}</h3>
@@ -377,12 +361,12 @@
 
                                 @if($prod->available_quantity <= 0)
                                     <button type="button" disabled class="px-3.5 py-2 rounded-full text-xs font-bold bg-slate-100 text-ink-muted cursor-not-allowed">
-                                        Habis Terjual
+                                        Sold Out
                                     </button>
                                 @else
                                     <a href="{{ route('login') }}"
                                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors shrink-0">
-                                        <span>Masuk untuk Beli</span>
+                                        <span>Log In to Buy</span>
                                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                                     </a>
                                 @endif
@@ -396,11 +380,11 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
                             </svg>
                         </div>
-                        <p class="text-sm font-bold text-ink">Belum ada produk panen yang sesuai</p>
-                        <p class="text-xs text-ink-muted mt-1">Coba pilih kategori komoditas lain atau reset filter untuk melihat seluruh stok panen.</p>
+                        <p class="text-sm font-bold text-ink">No matching harvest products found</p>
+                        <p class="text-xs text-ink-muted mt-1">Try selecting another commodity category or reset the filters to browse all available harvests.</p>
                         @if($hasActiveMarketFilters)
                             <a href="{{ route('farmbridge.index') }}#katalog" class="inline-flex items-center gap-1.5 mt-4 px-5 py-2.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold transition-colors">
-                                <span>Reset Filter</span>
+                                <span>Reset Filters</span>
                             </a>
                         @endif
                     </div>
@@ -412,14 +396,14 @@
         <section id="harga-pasar" class="space-y-4 scroll-mt-36 scroll-reveal">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                    <h2 class="font-display font-extrabold text-xl text-ink">Harga Acuan Pasar Hari Ini (PIHPS)</h2>
+                    <h2 class="font-display font-extrabold text-xl text-ink">Today's Market Reference Prices (PIHPS)</h2>
                 </div>
                 @if($allPriceCount > 0)
                     <button type="button"
                             @click="showAllPrices = !showAllPrices"
                             class="inline-flex items-center gap-1.5 text-xs font-bold text-brand bg-brand-soft hover:bg-brand hover:text-white px-4 py-2 rounded-full transition-colors self-start sm:self-auto cursor-pointer">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25" /></svg>
-                        <span x-text="showAllPrices ? 'Sembunyikan tabel lengkap' : 'Lihat semua harga pasar ({{ $allPriceCount }})'"></span>
+                        <span x-text="showAllPrices ? 'Hide full table' : 'View all market prices ({{ $allPriceCount }})'"></span>
                     </button>
                 @endif
             </div>
@@ -448,12 +432,12 @@
                         <table class="w-full text-left text-xs text-ink-muted">
                             <thead class="bg-slate-50 text-ink font-bold border-b border-line uppercase tracking-wider">
                                 <tr>
-                                    <th class="p-3.5 px-5">Komoditas</th>
-                                    <th class="p-3.5 px-5">Satuan</th>
-                                    <th class="p-3.5 px-5">Harga Acuan</th>
-                                    <th class="p-3.5 px-5">Lokasi Pasar</th>
-                                    <th class="p-3.5 px-5">Sumber Data</th>
-                                    <th class="p-3.5 px-5">Tanggal</th>
+                                    <th class="p-3.5 px-5">Commodity</th>
+                                    <th class="p-3.5 px-5">Unit</th>
+                                    <th class="p-3.5 px-5">Reference Price</th>
+                                    <th class="p-3.5 px-5">Market Location</th>
+                                    <th class="p-3.5 px-5">Source</th>
+                                    <th class="p-3.5 px-5">Date</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-line">
@@ -473,7 +457,7 @@
                 </div>
             @else
                 <div class="p-6 bg-white rounded-2xl border border-line text-xs text-ink-muted text-center">
-                    Data referensi harga pasar PIHPS belum tersedia saat ini.
+                    PIHPS market reference price data is not available yet.
                 </div>
             @endif
         </section>
@@ -481,77 +465,77 @@
         <!-- 5. Cara Kerja 2 Model Penjualan -->
         <section id="cara-kerja" class="space-y-4 scroll-mt-36 scroll-reveal">
             <div>
-                <h2 class="font-display font-extrabold text-xl text-ink">Cara Kerja 2 Model Pembelian di FarmBridge</h2>
+                <h2 class="font-display font-extrabold text-xl text-ink">How the 2 Purchasing Models Work on FarmBridge</h2>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
-                <!-- Jalur 1: Belanja Langsung -->
+                <!-- Path 1: Direct Purchase -->
                 <div class="bg-white rounded-3xl border border-line p-6 flex flex-col justify-between gap-4">
                     <div class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-bold">
-                                <span>Jalur 1 · Belanja Langsung</span>
+                                <span>Path 1 · Direct Purchase</span>
                             </div>
-                            <span class="text-[11px] font-semibold text-ink-muted">Eceran &amp; Cepat</span>
+                            <span class="text-[11px] font-semibold text-ink-muted">Retail &amp; Fast</span>
                         </div>
-                        <h3 class="font-display font-extrabold text-lg text-ink">Cocok untuk Kebutuhan Harian &amp; Cepat</h3>
+                        <h3 class="font-display font-extrabold text-lg text-ink">Ideal for Daily &amp; Quick Needs</h3>
                         <p class="text-xs text-ink-muted leading-relaxed">
-                            Pilih stok panen segar langsung dari satu kebun petani sesuai lokasi terdekat Anda.
+                            Select fresh harvest stock directly from a single partner farm closest to your location.
                         </p>
                         <ul class="space-y-2 text-xs text-ink pt-1">
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Pilih produk panen siap kirim atau kumpulkan di Keranjang.</span>
+                                <span>Choose ready-to-ship harvest items or add them to your Cart.</span>
                             </li>
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Pembayaran ditahan aman di Escrow hingga barang tiba.</span>
+                                <span>Payments are safely held in Escrow until delivery arrives.</span>
                             </li>
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Klik <strong>Sudah Diterima</strong> untuk mencairkan dana ke petani.</span>
+                                <span>Click <strong>Confirm Received</strong> to release funds to the farmer.</span>
                             </li>
                         </ul>
                     </div>
                     <div class="pt-3 border-t border-line">
                         <a href="#katalog" class="inline-flex items-center gap-1.5 text-xs font-bold text-brand hover:underline">
-                            <span>Lihat Produk Siap Beli</span>
+                            <span>Browse Ready-to-Buy Products</span>
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                         </a>
                     </div>
                 </div>
 
-                <!-- Jalur 2: Collective Order -->
+                <!-- Path 2: Collective Order -->
                 <div class="bg-white rounded-3xl border border-line p-6 flex flex-col justify-between gap-4">
                     <div class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-bold">
-                                <span>Jalur 2 · Collective Order</span>
+                                <span>Path 2 · Collective Order</span>
                             </div>
-                            <span class="text-[11px] font-semibold text-ink-muted">Partai Besar / Horeca</span>
+                            <span class="text-[11px] font-semibold text-ink-muted">Wholesale / Horeca</span>
                         </div>
-                        <h3 class="font-display font-extrabold text-lg text-ink">Cocok untuk Restoran, Katering &amp; Distributor</h3>
+                        <h3 class="font-display font-extrabold text-lg text-ink">Ideal for Restaurants, Catering &amp; Distributors</h3>
                         <p class="text-xs text-ink-muted leading-relaxed">
-                            Butuh ratusan hingga ribuan kg sekaligus? Gabungkan pasokan dari banyak petani secara otomatis dan terukur.
+                            Need hundreds to thousands of kg at once? Pool supply from multiple farmers automatically and reliably.
                         </p>
                         <ul class="space-y-2 text-xs text-ink pt-1">
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Pembeli pasang kebutuhan jumlah &amp; tanggal target (harga mengacu PIHPS).</span>
+                                <span>Buyers post quantity needs &amp; target deadline (priced against PIHPS).</span>
                             </li>
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Beberapa petani urun pasok &amp; dicocokkan otomatis oleh <strong>Smart Matching</strong>.</span>
+                                <span>Multiple farmers co-supply &amp; are automatically paired by <strong>Smart Matching</strong>.</span>
                             </li>
                             <li class="flex items-start gap-2">
                                 <svg class="w-4 h-4 text-brand shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                <span>Jika kuota kurang saat deadline, <strong>dana sisa otomatis di-refund</strong>.</span>
+                                <span>If quota falls short by the deadline, <strong>unused funds are automatically refunded</strong>.</span>
                             </li>
                         </ul>
                     </div>
                     <div class="pt-3 border-t border-line">
                         <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 text-xs font-bold text-brand hover:underline">
-                            <span>Daftar Pembeli untuk Pakai Collective Order</span>
+                            <span>Register as Buyer to Use Collective Order</span>
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
                         </a>
                     </div>
@@ -559,34 +543,34 @@
             </div>
         </section>
 
-        <!-- 6. Banner Ajakan Daftar (Bottom CTA) -->
+        <!-- Bottom Sign-Up CTA Banner -->
         <section class="bg-brand text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-sm scroll-reveal">
             <div class="space-y-1.5 max-w-2xl">
                 <span class="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
-                    Gabung Ekosistem FarmBridge
+                    Join the FarmBridge Ecosystem
                 </span>
                 <h2 class="font-display font-extrabold text-xl sm:text-2xl leading-snug">
-                    Punya Usaha Kuliner, Restoran, atau Butuh Pasokan Rutin?
+                    Run a Culinary Business, Restaurant, or Need Routine Supply?
                 </h2>
                 <p class="text-xs sm:text-sm text-white/85">
-                    Buat akun Pembeli gratis untuk mulai belanja langsung, membuka permintaan kolektif, memantau kiriman, dan menikmati perlindungan dana escrow.
+                    Create a free Buyer account to shop directly, open collective demands, track deliveries, and enjoy escrow payment protection.
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-3 shrink-0">
                 <a href="{{ route('register') }}"
                    class="px-5 py-3 rounded-full bg-white hover:bg-brand-soft text-brand font-bold text-xs sm:text-sm shadow-sm transition-colors">
-                    Daftar Akun Pembeli
+                    Register Buyer Account
                 </a>
                 <a href="{{ route('login') }}"
                    class="px-5 py-3 rounded-full border border-white/40 hover:bg-white/10 text-white font-bold text-xs sm:text-sm transition-colors">
-                    Sudah Punya Akun? Masuk
+                    Already Have an Account? Log In
                 </a>
             </div>
         </section>
 
     </main>
 
-    <!-- Footer Produk -->
+    <!-- Footer -->
     <footer class="bg-white border-t border-line mt-6">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-ink-muted">
             <div class="space-y-2">
@@ -597,12 +581,12 @@
                     <span class="font-display font-extrabold text-base text-ink">FarmBridge</span>
                 </div>
                 <p class="leading-relaxed">
-                    Platform penghubung petani lokal dengan pembeli rumah tangga, restoran, hotel, dan distributor pangan melalui transaksi langsung maupun pasokan kolektif yang transparan.
+                    A platform connecting local farmers with household buyers, restaurants, hotels, and food distributors through transparent direct and collective supply.
                 </p>
             </div>
 
             <div>
-                <div class="font-display font-bold text-ink mb-2.5">Kategori Komoditas</div>
+                <div class="font-display font-bold text-ink mb-2.5">Commodity Categories</div>
                 <div class="flex flex-wrap gap-1.5">
                     @foreach($commodities->take(8) as $c)
                         <a href="{{ route('farmbridge.index', ['commodity' => $c->id]) }}#katalog"
@@ -614,19 +598,19 @@
             </div>
 
             <div>
-                <div class="font-display font-bold text-ink mb-2.5">Akses Cepat Akun</div>
+                <div class="font-display font-bold text-ink mb-2.5">Quick Account Access</div>
                 <ul class="space-y-1.5">
-                    <li><a href="{{ route('register') }}" class="hover:text-brand font-semibold">Daftar Akun Pembeli</a></li>
-                    <li><a href="{{ route('register') }}" class="hover:text-brand font-semibold">Daftar sebagai Petani Mitra</a></li>
-                    <li><a href="{{ route('login') }}" class="hover:text-brand font-semibold">Masuk ke Akun Anda</a></li>
-                    <li><a href="#harga-pasar" class="hover:text-brand font-semibold">Cek Harga Acuan PIHPS</a></li>
+                    <li><a href="{{ route('register') }}" class="hover:text-brand font-semibold">Register Buyer Account</a></li>
+                    <li><a href="{{ route('register') }}" class="hover:text-brand font-semibold">Register as Partner Farmer</a></li>
+                    <li><a href="{{ route('login') }}" class="hover:text-brand font-semibold">Log In to Your Account</a></li>
+                    <li><a href="#harga-pasar" class="hover:text-brand font-semibold">Check PIHPS Reference Prices</a></li>
                 </ul>
             </div>
         </div>
         <div class="border-t border-line py-4 px-4 sm:px-6">
             <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-ink-muted">
-                <span>&copy; {{ date('Y') }} FarmBridge. Pasar Panen Segar &amp; Pasokan Kolektif Petani Indonesia.</span>
-                <span>Transaksi Dilindungi Sistem Escrow</span>
+                <span>&copy; {{ date('Y') }} FarmBridge. Fresh Harvest Marketplace &amp; Collective Farmer Supply.</span>
+                <span>Transactions Protected by Escrow System</span>
             </div>
         </div>
     </footer>
