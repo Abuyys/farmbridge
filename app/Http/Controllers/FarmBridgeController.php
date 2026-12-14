@@ -618,7 +618,7 @@ class FarmBridgeController extends Controller
     }
 
     /**
-     * Pembeli melakukan checkout seluruh isi keranjang belanja menjadi 1 Order + OrderItem + Payment
+     * Pembeli melakukan checkout item keranjang (dari items[] tercentang atau fallback session cart) menjadi 1 Order + OrderItem + Payment
      */
     public function checkoutCart(Request $request)
     {
@@ -627,9 +627,27 @@ class FarmBridgeController extends Controller
         $request->validate([
             'delivery_address' => 'required|string|max:500',
             'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
+            'items' => 'nullable|array',
+            'items.*.product_id' => 'required_with:items|integer|min:1',
+            'items.*.quantity' => 'required_with:items|numeric|min:1',
         ]);
 
-        $cart = session('cart', []);
+        $requestedItems = $request->input('items');
+        $usingExplicitItems = is_array($requestedItems) && count($requestedItems) > 0;
+
+        if ($usingExplicitItems) {
+            $cart = [];
+            foreach ($requestedItems as $entry) {
+                $pid = (int) ($entry['product_id'] ?? 0);
+                $qty = (float) ($entry['quantity'] ?? 0);
+                if ($pid > 0 && $qty > 0) {
+                    $cart[$pid] = ($cart[$pid] ?? 0) + $qty;
+                }
+            }
+        } else {
+            $cart = session('cart', []);
+        }
+
         if (empty($cart)) {
             return redirect()->back()->with('error', 'Keranjang belanja masih kosong.');
         }
@@ -725,7 +743,18 @@ class FarmBridgeController extends Controller
             return redirect()->back()->with('error', $result['message']);
         }
 
-        session()->forget('cart');
+        if ($usingExplicitItems) {
+            $sessionCart = session('cart', []);
+            if (!empty($sessionCart)) {
+                foreach (array_keys($cart) as $pid) {
+                    unset($sessionCart[$pid]);
+                }
+                session(['cart' => $sessionCart]);
+            }
+            session()->flash('checked_out_product_ids', array_keys($cart));
+        } else {
+            session()->forget('cart');
+        }
 
         $formatted = number_format($result['order']->total_amount, 0, ',', '.');
         $methodLabel = $result['payment']->payment_method_label;

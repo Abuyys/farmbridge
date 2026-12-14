@@ -1,15 +1,8 @@
 @php
     $buyerBusinessName = $currentUser?->buyerProfile?->business_name ?: ($currentUser?->name ?? 'Buyer');
-    $buyerCity = $currentUser?->buyerProfile?->city;
-    $initials = collect(explode(' ', trim($buyerBusinessName)))
-        ->filter()
-        ->take(2)
-        ->map(fn($w) => strtoupper(mb_substr($w, 0, 1)))
-        ->implode('') ?: 'FB';
 
     $totalPayments = isset($myPayments) ? $myPayments->sum('amount') : 0;
     $totalRefunds = isset($myRefunds) ? $myRefunds->sum('amount') : 0;
-    $cartCount = isset($cartItems) ? $cartItems->count() : 0;
 
     $shippedDirectOrder = null;
     $shippedDirectItem = null;
@@ -59,6 +52,55 @@
     $openDemandsCount = isset($demands) ? $demands->filter(fn($d) => in_array($d->status, ['open', 'partially_fulfilled']) && !($d->deadline_at && $d->deadline_at->isPast()))->count() : 0;
     $smartMatchesCount = isset($smartMatches) ? $smartMatches->count() : 0;
     $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || !empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest');
+
+    $sidebarPrices = collect();
+    if (isset($priceReferences) && $priceReferences->count() > 0) {
+        $sidebarPrices = $priceReferences
+            ->filter(fn($r) => $r->commodity !== null)
+            ->groupBy('commodity_id')
+            ->map(function ($group) {
+                $latest = $group->first();
+                $prev = $group->skip(1)->first();
+                $trend = null;
+                if ($prev && (float) $latest->price > (float) $prev->price) {
+                    $trend = 'up';
+                } elseif ($prev && (float) $latest->price < (float) $prev->price) {
+                    $trend = 'down';
+                }
+                return (object) [
+                    'name' => $latest->commodity->name,
+                    'unit' => $latest->commodity->unit ?: 'kg',
+                    'price' => (float) $latest->price,
+                    'trend' => $trend,
+                ];
+            })
+            ->take(3)
+            ->values();
+    }
+
+    $productsMap = collect($products ?? [])->mapWithKeys(function ($prod) {
+        return [
+            $prod->id => [
+                'id' => $prod->id,
+                'title' => $prod->title,
+                'description' => $prod->description,
+                'grade' => $prod->grade,
+                'price_per_unit' => (float) $prod->price_per_unit,
+                'available_quantity' => (float) $prod->available_quantity,
+                'image_url' => $prod->image_path ? asset($prod->image_path) : '',
+                'commodity_name' => $prod->commodity?->name ?? '',
+                'unit' => $prod->commodity?->unit ?? 'kg',
+                'commodity' => [
+                    'id' => $prod->commodity?->id,
+                    'name' => $prod->commodity?->name ?? '',
+                    'unit' => $prod->commodity?->unit ?? 'kg',
+                ],
+                'seller_id' => $prod->farmer_id,
+                'seller_name' => $prod->farmer?->farmerProfile?->farm_name ?: ($prod->farmer?->name ?? ''),
+                'seller_city' => $prod->farmer?->farmerProfile?->city ?? '',
+            ],
+        ];
+    })->all();
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -105,9 +147,18 @@
     <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; }
         [x-cloak] { display: none !important; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        @media (max-width: 399px) {
+            .hide-under-400 { display: none !important; }
+        }
     </style>
+    @include('partials.buyer-cart-storage')
+    <script>
+        window.__FB_PRODUCTS = @js($productsMap);
+    </script>
 </head>
-<body class="bg-ground text-ink font-body antialiased min-h-screen"
+<body class="bg-ground text-ink font-body antialiased min-h-screen overflow-x-hidden"
       x-data="{
           activeTab: '{{ $initialTab ?? session('active_tab', 'marketplace') }}',
           mobileSidebarOpen: false,
@@ -115,15 +166,27 @@
           selectedDemandView: null,
           showFilterBar: {{ (!empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest')) ? 'true' : 'false' }},
           showDemoTools: false,
+          detailModal: false,
+          detailProduct: null,
+          detailQty: 1,
           buyModal: false,
           cartModal: false,
+          checkoutSummaryModal: false,
           newDemandModal: false,
           selectedProduct: null,
           buyQty: 10,
+          cartItems: [],
           deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'),
           navPillTop: 14,
           navPillHeight: 40,
           init() {
+              if (window.FarmBridgeCartStorage) {
+                  const checkedOutIds = @js(session('checked_out_product_ids', []));
+                  if (Array.isArray(checkedOutIds) && checkedOutIds.length > 0) {
+                      window.FarmBridgeCartStorage.removeItems(checkedOutIds);
+                  }
+                  this.cartItems = window.FarmBridgeCartStorage.syncWithCatalog(window.__FB_PRODUCTS || {});
+              }
               this.$nextTick(() => {
                   this.updateNavPill(this.activeTab);
                   if (document.fonts && document.fonts.ready) {
@@ -147,6 +210,124 @@
               this.mobileSidebarOpen = false;
               this.$nextTick(() => this.updateNavPill(tab));
           },
+          openFilterBar() {
+              if (this.activeTab !== 'marketplace') {
+                  this.switchTab('marketplace');
+                  this.showFilterBar = true;
+              } else {
+                  this.showFilterBar = !this.showFilterBar;
+              }
+          },
+          openProductDetail(productId) {
+              const p = (window.__FB_PRODUCTS || {})[productId];
+              if (!p) return;
+              this.detailProduct = p;
+              this.detailQty = p.available_quantity > 0 ? 1 : 0;
+              this.detailModal = true;
+          },
+          openBuyProduct(productId, qty) {
+              const p = (window.__FB_PRODUCTS || {})[productId];
+              if (!p) return;
+              const maxStock = Math.max(1, Math.floor(Number(p.available_quantity || 1)));
+              const initialQty = qty !== undefined ? Number(qty) : Math.min(10, maxStock);
+              this.selectedProduct = p;
+              this.buyQty = Math.min(maxStock, Math.max(1, initialQty));
+              this.detailModal = false;
+              this.buyModal = true;
+          },
+          addToCart(productId, qty) {
+              const p = (window.__FB_PRODUCTS || {})[productId];
+              if (!p || !window.FarmBridgeCartStorage) return;
+              const res = window.FarmBridgeCartStorage.addItem(p, qty || 1);
+              this.cartItems = res.items;
+              if (res.status === 'out_of_stock') {
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'error', message: p.title + ' is out of stock.' } }));
+              } else if (res.status === 'max_reached') {
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'warning', message: 'Maximum available stock reached for ' + p.title + '.' } }));
+              } else if (res.status === 'updated') {
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Updated quantity in cart: ' + p.title + ' (' + res.qty + ' ' + p.unit + ').' } }));
+              } else {
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Added to cart: ' + p.title + '.' } }));
+              }
+          },
+          updateCartQty(productId, nextQty) {
+              if (!window.FarmBridgeCartStorage) return;
+              const live = (window.__FB_PRODUCTS || {})[productId];
+              const maxStock = live ? live.available_quantity : undefined;
+              this.cartItems = window.FarmBridgeCartStorage.updateQuantity(productId, nextQty, maxStock);
+          },
+          removeCartItem(productId) {
+              if (!window.FarmBridgeCartStorage) return;
+              this.cartItems = window.FarmBridgeCartStorage.removeItem(productId);
+          },
+          toggleCartItem(productId, checked) {
+              if (!window.FarmBridgeCartStorage) return;
+              this.cartItems = window.FarmBridgeCartStorage.toggleItem(productId, checked);
+          },
+          toggleCartSeller(sellerId, checked) {
+              if (!window.FarmBridgeCartStorage) return;
+              this.cartItems = window.FarmBridgeCartStorage.toggleSeller(sellerId, checked);
+          },
+          toggleAllCart(checked) {
+              if (!window.FarmBridgeCartStorage) return;
+              this.cartItems = window.FarmBridgeCartStorage.toggleAll(checked);
+          },
+          get cartTypeCount() {
+              return this.cartItems.length;
+          },
+          get cartGroups() {
+              const map = {};
+              for (const item of this.cartItems) {
+                  const key = String(item.seller_id || 0);
+                  if (!map[key]) {
+                      map[key] = {
+                          seller_id: item.seller_id || 0,
+                          seller_name: item.seller_name || 'Partner Farmer',
+                          seller_city: item.seller_city || '',
+                          items: []
+                      };
+                  }
+                  map[key].items.push(item);
+              }
+              return Object.values(map);
+          },
+          get allCartChecked() {
+              return this.cartItems.length > 0 && this.cartItems.every(i => i.checked);
+          },
+          get checkedCartItems() {
+              return this.cartItems.filter(i => i.checked);
+          },
+          get checkedCartGroups() {
+              const map = {};
+              for (const item of this.checkedCartItems) {
+                  const key = String(item.seller_id || 0);
+                  if (!map[key]) {
+                      map[key] = {
+                          seller_id: item.seller_id || 0,
+                          seller_name: item.seller_name || 'Partner Farmer',
+                          seller_city: item.seller_city || '',
+                          items: []
+                      };
+                  }
+                  map[key].items.push(item);
+              }
+              return Object.values(map);
+          },
+          get checkedCartTotal() {
+              return this.checkedCartItems.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.qty || 0)), 0);
+          },
+          openCheckoutSummary() {
+              if (this.checkedCartItems.length === 0) return;
+              this.cartModal = false;
+              this.checkoutSummaryModal = true;
+          },
+          closeAllModals() {
+              this.detailModal = false;
+              this.buyModal = false;
+              this.cartModal = false;
+              this.checkoutSummaryModal = false;
+              this.newDemandModal = false;
+          },
           get pageTitle() {
               const titles = {
                   marketplace: 'Marketplace',
@@ -157,7 +338,8 @@
               };
               return titles[this.activeTab] || 'Marketplace';
           }
-      }">
+      }"
+      @keydown.escape.window="closeAllModals(); avatarMenuOpen = false; mobileSidebarOpen = false">
 
     @include('partials.toast')
 
@@ -168,7 +350,7 @@
 
         <!-- Sidebar Tunggal Berlabel Teks + Ikon Heroicons Konsisten -->
         <aside :class="mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
-               class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen w-64 bg-surface border-r border-line/80 flex flex-col transition-transform duration-200 ease-out shrink-0">
+               class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen supports-[height:100dvh]:h-[100dvh] w-64 max-w-[85vw] bg-surface border-r border-line/80 flex flex-col transition-transform duration-200 ease-out shrink-0">
             <!-- Brand Header -->
             <div class="h-16 px-5 border-b border-line/70 flex items-center justify-between gap-2 shrink-0">
                 <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 min-w-0">
@@ -257,106 +439,165 @@
                     </span>
                 </button>
             </nav>
+
+            <!-- Sidebar Bottom: Today's Prices Card & Profile -->
+            <div class="shrink-0 p-3.5 pt-2.5 border-t border-line/70 space-y-2.5 bg-surface">
+                <!-- Today's Prices Card -->
+                <button type="button" @click="switchTab('prices')"
+                        class="w-full text-left p-3 rounded-2xl bg-ground/80 hover:bg-brand-soft/60 border border-line/80 hover:border-brand/30 transition-colors cursor-pointer group">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="text-[11px] font-extrabold text-ink uppercase tracking-wide">Today's Prices</span>
+                        <span class="text-[10px] font-bold text-brand group-hover:underline">Prices &rarr;</span>
+                    </div>
+
+                    @if($sidebarPrices->count() > 0)
+                        <div class="space-y-1.5">
+                            @foreach($sidebarPrices as $sp)
+                                <div class="flex items-center justify-between gap-2 text-[11px]">
+                                    <span class="text-ink-muted font-medium truncate">{{ $sp->name }}</span>
+                                    <span class="inline-flex items-center gap-1 font-bold text-ink tabular-nums shrink-0">
+                                        <span>Rp {{ number_format($sp->price, 0, ',', '.') }}/{{ $sp->unit }}</span>
+                                        @if($sp->trend === 'up')
+                                            <svg class="w-3 h-3 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-label="Price up">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                                            </svg>
+                                        @elseif($sp->trend === 'down')
+                                            <svg class="w-3 h-3 text-coral shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-label="Price down">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                                            </svg>
+                                        @endif
+                                    </span>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <p class="text-[11px] text-ink-muted">No price data yet</p>
+                    @endif
+                </button>
+
+                <!-- Profile Footer -->
+                <div class="relative" @click.outside="avatarMenuOpen = false">
+                    <div x-show="avatarMenuOpen" x-cloak x-transition
+                         class="absolute bottom-full left-0 right-0 mb-2 bg-surface rounded-2xl border border-line shadow-xl py-1.5 z-30">
+                        @if(Route::has('profile.edit'))
+                            <a href="{{ route('profile.edit') }}"
+                               class="px-3.5 py-2 text-xs font-semibold text-ink hover:bg-ground flex items-center gap-2.5 transition-colors">
+                                <svg class="w-4 h-4 text-ink-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                                </svg>
+                                <span>Business Profile</span>
+                            </a>
+                        @endif
+                        @if(Route::has('logout'))
+                            <form action="{{ route('logout') }}" method="POST">
+                                @csrf
+                                <button type="submit"
+                                        class="w-full px-3.5 py-2 text-xs font-bold text-coral hover:bg-coral-soft flex items-center gap-2.5 text-left transition-colors cursor-pointer">
+                                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
+                                    </svg>
+                                    <span>Log Out</span>
+                                </button>
+                            </form>
+                        @endif
+                    </div>
+
+                    <button type="button" @click="avatarMenuOpen = !avatarMenuOpen"
+                            class="w-full p-2.5 rounded-2xl bg-ground/60 hover:bg-ground border border-line/70 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
+                            aria-label="Account menu" :aria-expanded="avatarMenuOpen">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-full bg-brand-soft border border-brand/20 text-brand flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="font-display font-bold text-xs text-ink truncate">{{ $buyerBusinessName }}</div>
+                                <div class="text-[11px] font-semibold text-ink-muted truncate">{{ ucfirst($currentUser?->role ?? 'buyer') }}</div>
+                            </div>
+                        </div>
+                        <svg class="w-4 h-4 text-ink-muted shrink-0 transition-transform duration-200" :class="avatarMenuOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
         </aside>
 
-        <!-- Workspace Kanan -->
+        <!-- Right Workspace -->
         <div class="flex-1 min-w-0 flex flex-col">
 
-            <!-- Top Bar: Kiri (Judul Dinamis), Tengah (Search Bar), Kanan (Keranjang, + Kolektif, Avatar Dropdown) -->
-            <header class="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-line/80 px-4 sm:px-6 py-3">
-                <div class="max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
-                    <!-- Kiri: Tombol Menu Mobile + Judul Halaman Aktif -->
-                    <div class="flex items-center gap-3 shrink-0">
+            <!-- Top Bar: Left (Dynamic Title), Center (Search + Filter Icon), Right (Cart + Collective) -->
+            <header class="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-line/80 px-3 sm:px-6 py-3">
+                <div class="max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
+                    <!-- Left: Mobile Menu Button + Active Page Title -->
+                    <div class="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
                         <button type="button" @click="mobileSidebarOpen = true"
-                                class="lg:hidden w-9 h-9 rounded-xl bg-ground border border-line text-ink flex items-center justify-center cursor-pointer"
+                                class="lg:hidden w-9 h-9 rounded-xl bg-ground border border-line text-ink flex items-center justify-center cursor-pointer shrink-0"
                                 aria-label="Open menu">
                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                             </svg>
                         </button>
-                        <h1 class="font-display font-extrabold text-lg sm:text-xl text-ink tracking-tight" x-text="pageTitle"></h1>
+                        <h1 class="font-display font-extrabold text-base sm:text-xl text-ink tracking-tight truncate" x-text="pageTitle"></h1>
                     </div>
 
-                    <!-- Tengah: Search Bar -->
-                    <form action="{{ route('farmbridge.index') }}" method="GET"
-                          class="order-last lg:order-none w-full lg:w-auto lg:flex-1 lg:max-w-md relative">
-                        <input type="hidden" name="tab" value="marketplace">
-                        @if(!empty($filters['commodity']))
-                            <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
-                        @endif
-                        @if(!empty($filters['grade']))
-                            <input type="hidden" name="grade" value="{{ $filters['grade'] }}">
-                        @endif
-                        @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
-                            <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
-                        @endif
-                        <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-                        </svg>
-                        <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
-                               placeholder="Search commodities or regions..."
-                               class="w-full pl-10 pr-4 py-2 rounded-full bg-ground border border-line/80 text-xs text-ink placeholder:text-ink-muted focus:bg-surface focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
-                    </form>
+                    <!-- Center: Search Bar + Filter Icon Button -->
+                    <div class="order-last lg:order-none w-full lg:w-auto lg:flex-1 lg:max-w-md flex items-center gap-2 min-w-0">
+                        <form action="{{ route('farmbridge.index') }}" method="GET" class="flex-1 min-w-0 relative">
+                            <input type="hidden" name="tab" value="marketplace">
+                            @if(!empty($filters['commodity']))
+                                <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
+                            @endif
+                            @if(!empty($filters['grade']))
+                                <input type="hidden" name="grade" value="{{ $filters['grade'] }}">
+                            @endif
+                            @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
+                                <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
+                            @endif
+                            <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                            </svg>
+                            <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
+                                   placeholder="Search commodities or regions..."
+                                   class="w-full pl-10 pr-4 py-2 rounded-full bg-ground border border-line/80 text-xs text-ink placeholder:text-ink-muted focus:bg-surface focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
+                        </form>
+                        <button type="button" @click="openFilterBar()"
+                                :class="showFilterBar ? 'bg-brand text-white border-brand' : 'bg-ground hover:bg-brand-soft text-ink hover:text-brand border-line/80'"
+                                class="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                                aria-label="Toggle filters" title="Filter">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+                            </svg>
+                        </button>
+                    </div>
 
-                    <!-- Kanan: Keranjang, + Kolektif, Avatar Dropdown (Profil & Keluar) -->
+                    <!-- Right: Cart & + Collective -->
                     <div class="flex items-center gap-2 shrink-0 ml-auto lg:ml-0">
                         <button type="button" @click="cartModal = true"
-                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-ground hover:bg-brand-soft text-xs font-bold text-ink hover:text-brand border border-line/80 transition-colors cursor-pointer">
+                                class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-ground hover:bg-brand-soft text-xs font-bold text-ink hover:text-brand border border-line/80 transition-colors cursor-pointer"
+                                aria-label="Cart">
                             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
                             </svg>
                             <span class="hidden sm:inline">Cart</span>
-                            @if($cartCount > 0)
-                                <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-brand text-white font-bold tabular-nums">{{ $cartCount }}</span>
-                            @endif
+                            <span x-show="cartTypeCount > 0" x-cloak x-text="cartTypeCount"
+                                  class="px-1.5 py-0.5 rounded-full text-[10px] bg-brand text-white font-bold tabular-nums"></span>
                         </button>
 
                         <button type="button" @click="newDemandModal = true"
-                                class="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold shadow-xs transition-colors cursor-pointer">
+                                class="inline-flex items-center justify-center gap-1 w-9 h-9 min-[400px]:w-auto min-[400px]:h-auto min-[400px]:px-4 min-[400px]:py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
+                                aria-label="Create Collective Demand">
                             <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                             </svg>
-                            <span>Collective</span>
+                            <span class="hide-under-400">Collective</span>
                         </button>
-
-                        <!-- Dropdown Avatar (Profil & Keluar) -->
-                        <div class="relative" @click.outside="avatarMenuOpen = false">
-                            <button type="button" @click="avatarMenuOpen = !avatarMenuOpen"
-                                    class="w-9 h-9 rounded-full bg-brand-soft border border-brand/20 text-brand font-extrabold text-xs flex items-center justify-center hover:bg-brand hover:text-white transition-colors cursor-pointer"
-                                    aria-label="Account menu" :aria-expanded="avatarMenuOpen">
-                                {{ $initials }}
-                            </button>
-
-                            <div x-show="avatarMenuOpen" x-cloak x-transition
-                                 class="absolute right-0 mt-2 w-56 bg-surface rounded-2xl border border-line shadow-xl py-2 z-50">
-                                <div class="px-4 py-2.5 border-b border-line/70">
-                                    <div class="font-display font-bold text-xs text-ink truncate">{{ $buyerBusinessName }}</div>
-                                    <div class="text-[11px] text-ink-muted truncate">{{ $buyerCity ?: $currentUser->email }}</div>
-                                </div>
-                                <a href="{{ route('profile.edit') }}"
-                                   class="px-4 py-2.5 text-xs font-semibold text-ink hover:bg-ground flex items-center gap-2.5 transition-colors">
-                                    <svg class="w-4 h-4 text-ink-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                    </svg>
-                                    <span>Business Profile</span>
-                                </a>
-                                <form action="{{ route('logout') }}" method="POST">
-                                    @csrf
-                                    <button type="submit"
-                                            class="w-full px-4 py-2.5 text-xs font-bold text-coral hover:bg-coral-soft flex items-center gap-2.5 text-left transition-colors cursor-pointer">
-                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
-                                        </svg>
-                                        <span>Log Out</span>
-                                    </button>
-                                </form>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </header>
 
-            <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+            <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-5">
 
                 @if($currentUser && !$currentUser->hasCompleteProfile())
                     <div class="px-4 py-3 rounded-2xl bg-surface border border-line flex items-center justify-between gap-3 text-xs">
@@ -372,43 +613,33 @@
                          x-transition:enter="transition ease-out duration-250"
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
-                         class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                         class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
                     <div class="space-y-3">
-                        <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Catalog</h2>
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Catalog</h2>
+                            @if($hasActiveMarketFilters)
+                                <a href="{{ route('farmbridge.index', ['tab' => 'marketplace']) }}"
+                                   class="px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-bold whitespace-nowrap">Reset</a>
+                            @endif
+                        </div>
 
-                        <!-- Commodity Category Chips aligned with Filter Button -->
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
-                                   class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
-                                    All
+                        <!-- Commodity Category Chips (hidden scrollbar, horizontally scrollable) -->
+                        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                            <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                               class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors shrink-0 {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
+                                All
+                            </a>
+                            @foreach($commodities as $c)
+                                @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
+                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                                   class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors shrink-0 {{ $isSelectedComm ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
+                                    {{ $c->name }}
                                 </a>
-                                @foreach($commodities as $c)
-                                    @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
-                                    <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
-                                       class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ $isSelectedComm ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
-                                        {{ $c->name }}
-                                    </a>
-                                @endforeach
-                            </div>
-
-                            <div class="flex items-center gap-2 shrink-0 self-start sm:self-auto">
-                                @if($hasActiveMarketFilters)
-                                    <a href="{{ route('farmbridge.index', ['tab' => 'marketplace']) }}"
-                                       class="px-3.5 py-1.5 rounded-full bg-brand-soft text-brand text-xs font-bold whitespace-nowrap">Reset</a>
-                                @endif
-                                <button type="button" @click="showFilterBar = !showFilterBar"
-                                        class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-ground hover:bg-slate-200/70 text-xs font-bold text-ink transition-colors cursor-pointer whitespace-nowrap">
-                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
-                                    </svg>
-                                    <span>Filter</span>
-                                </button>
-                            </div>
+                            @endforeach
                         </div>
                     </div>
 
-                    <!-- Filter Lanjutan -->
+                    <!-- Advanced Filter Bar -->
                     <form x-show="showFilterBar" x-cloak x-transition action="{{ route('farmbridge.index') }}" method="GET"
                           class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center">
                         <input type="hidden" name="tab" value="marketplace">
@@ -428,11 +659,13 @@
                         <button type="submit" class="sm:col-span-2 lg:col-span-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
                     </form>
 
-                    <!-- Grid Katalog Produk (Rasio Gambar 4:3) -->
+                    <!-- Product Catalog Grid (4:3 Image Ratio) -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         @forelse($products as $prod)
-                            <article class="group rounded-2xl border border-line/80 bg-surface overflow-hidden flex flex-col hover:border-brand/40 hover:shadow-sm transition-all">
-                                <div class="relative w-full aspect-[4/3] bg-ground overflow-hidden">
+                            <article class="group min-w-0 rounded-2xl border border-line/80 bg-surface overflow-hidden flex flex-col hover:border-brand/40 hover:shadow-sm transition-all">
+                                <button type="button"
+                                        @click="openProductDetail({{ $prod->id }})"
+                                        class="relative w-full aspect-[4/3] bg-ground overflow-hidden block text-left cursor-pointer focus:outline-none">
                                     @if($prod->image_path)
                                         <img src="{{ asset($prod->image_path) }}" alt="{{ $prod->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                                     @else
@@ -443,16 +676,21 @@
                                             <span class="text-xs font-bold mt-1.5">{{ $prod->commodity->name }}</span>
                                         </div>
                                     @endif
-                                    <span class="absolute top-2.5 right-2.5 bg-surface/95 text-ink text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-2xs">{{ $prod->grade ?? 'Grade A' }}</span>
-                                </div>
+                                    @if($prod->grade)
+                                        <span class="absolute top-2.5 right-2.5 bg-surface/95 text-ink text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-2xs">{{ $prod->grade }}</span>
+                                    @endif
+                                </button>
 
-                                <div class="p-4 flex-1 flex flex-col justify-between gap-2.5">
-                                    <div>
+                                <div class="p-4 flex-1 flex flex-col justify-between gap-2.5 min-w-0">
+                                    <div class="min-w-0">
                                         <div class="flex items-center justify-between text-[11px] text-ink-muted gap-2">
-                                            <span class="truncate">{{ $prod->commodity->name }} · {{ $prod->farmer->farmerProfile->city ?? 'Bandung' }}</span>
+                                            <span class="truncate">{{ $prod->commodity->name }}@if($prod->farmer?->farmerProfile?->city) · {{ $prod->farmer->farmerProfile->city }}@endif</span>
                                             <span class="tabular-nums shrink-0">{{ number_format($prod->available_quantity, 0, ',', '.') }} {{ $prod->commodity->unit }}</span>
                                         </div>
-                                        <h3 class="font-display font-bold text-sm text-ink mt-1 line-clamp-1">{{ $prod->title }}</h3>
+                                        <h3 @click="openProductDetail({{ $prod->id }})"
+                                            class="font-display font-bold text-sm text-ink mt-1 line-clamp-1 hover:text-brand transition-colors cursor-pointer">
+                                            {{ $prod->title }}
+                                        </h3>
                                     </div>
 
                                     <div class="pt-2.5 border-t border-line/70 space-y-2.5">
@@ -460,21 +698,17 @@
                                             Rp {{ number_format($prod->price_per_unit, 0, ',', '.') }}<span class="text-xs font-normal text-ink-muted">/{{ $prod->commodity->unit }}</span>
                                         </div>
                                         @if($prod->available_quantity <= 0)
-                                            <button type="button" disabled class="w-full py-2 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Sold Out</button>
+                                            <button type="button" disabled @click.stop class="w-full py-2 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Sold Out</button>
                                         @else
                                             <div class="grid grid-cols-2 gap-2">
-                                                <form action="{{ route('farmbridge.cart.add') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
-                                                    @csrf
-                                                    <input type="hidden" name="product_id" value="{{ $prod->id }}">
-                                                    <input type="hidden" name="quantity" value="1">
-                                                    <button type="submit" :disabled="loading"
-                                                            class="w-full py-2 px-2 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand transition-colors cursor-pointer disabled:opacity-60">
-                                                        <span x-text="loading ? '...' : '+ Cart'"></span>
-                                                    </button>
-                                                </form>
                                                 <button type="button"
-                                                        @click="selectedProduct = {{ $prod }}; buyQty = Math.min(10, {{ (int) $prod->available_quantity }}); buyModal = true"
-                                                        class="w-full py-2 px-2 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors cursor-pointer">
+                                                        @click.stop="addToCart({{ $prod->id }}, 1)"
+                                                        class="w-full py-2 px-2 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand transition-colors cursor-pointer active:scale-[0.98]">
+                                                    + Cart
+                                                </button>
+                                                <button type="button"
+                                                        @click.stop="openBuyProduct({{ $prod->id }})"
+                                                        class="w-full py-2 px-2 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors cursor-pointer active:scale-[0.98]">
                                                     Buy Now
                                                 </button>
                                             </div>
@@ -537,7 +771,7 @@
                         </div>
                     @endif
 
-                    <div class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-5">
+                    <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-5">
                         <div class="flex items-center justify-between gap-3">
                             <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Collective Demands</h2>
                             <button type="button" @click="newDemandModal = true"
@@ -628,7 +862,7 @@
                                  class="space-y-4">
                                 <button type="button" @click="selectedDemandView = null" class="text-xs font-bold text-brand hover:underline cursor-pointer">&larr; Back</button>
 
-                                <div class="rounded-2xl border border-line/80 p-5 space-y-5">
+                                <div class="rounded-2xl border border-line/80 p-4 sm:p-5 space-y-5">
                                     <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
                                         <div class="flex-1 space-y-3">
                                             <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -651,7 +885,7 @@
                                             </div>
                                         </div>
 
-                                        <div class="lg:w-64 bg-ground rounded-2xl p-4 space-y-3 shrink-0">
+                                        <div class="w-full lg:w-64 bg-ground rounded-2xl p-4 space-y-3 shrink-0">
                                             <div class="font-display font-extrabold text-xl text-brand tabular-nums">Rp {{ number_format($demand->buyer_price, 0, ',', '.') }}<span class="text-xs font-normal text-ink-muted">/{{ $demand->commodity->unit }}</span></div>
                                             @if($demand->payment && $demand->payment->refunds->count() > 0)
                                                 <div class="text-xs font-bold text-wallet">Refund: Rp {{ number_format($demand->payment->refunds->sum('amount'), 0, ',', '.') }}</div>
@@ -740,15 +974,15 @@
                          x-transition:enter="transition ease-out duration-250"
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
-                         class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                         class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
                     <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Smart Matching</h2>
                     @forelse($smartMatches as $rec)
                         @php $md = $rec->buyerDemand; $unit = $md?->commodity?->unit ?? 'kg'; $rem = $md ? max(0, (float) $md->required_quantity - (float) $md->fulfilled_quantity) : 0; @endphp
                         <div class="p-4 rounded-2xl border border-line/80 space-y-2.5">
-                            <div class="flex items-center justify-between gap-3">
-                                <div class="text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="text-xs min-w-0">
                                     <span class="px-2.5 py-0.5 rounded-full font-bold bg-violet-soft text-violet">{{ number_format($rec->match_score, 0) }}%</span>
-                                    <strong class="ml-2 text-sm text-ink">{{ $md?->commodity?->name ?? 'Commodity' }} ({{ number_format($rem, 0, ',', '.') }} {{ $unit }})</strong>
+                                    <strong class="ml-2 text-sm text-ink break-words">{{ $md?->commodity?->name ?? 'Commodity' }} ({{ number_format($rem, 0, ',', '.') }} {{ $unit }})</strong>
                                 </div>
                                 @if($md && $currentUser && $md->buyer_id === $currentUser->id && in_array($md->status, ['open', 'partially_fulfilled']) && $rem > 0)
                                     <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
@@ -759,9 +993,9 @@
                             </div>
                             @foreach($rec->items as $mi)
                                 @php $hp = $mi->harvestPlan; @endphp
-                                <div class="px-3.5 py-2.5 rounded-xl bg-ground flex items-center justify-between text-xs">
-                                    <span>{{ $hp?->farmer?->name ?? 'Farmer' }} · {{ optional($hp?->estimated_harvest_date)->format('d M Y') }}</span>
-                                    <strong class="text-brand tabular-nums">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong>
+                                <div class="px-3.5 py-2.5 rounded-xl bg-ground flex items-center justify-between gap-2 text-xs">
+                                    <span class="truncate">{{ $hp?->farmer?->name ?? 'Farmer' }} · {{ optional($hp?->estimated_harvest_date)->format('d M Y') }}</span>
+                                    <strong class="text-brand tabular-nums shrink-0">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong>
                                 </div>
                             @endforeach
                         </div>
@@ -777,20 +1011,20 @@
                          x-transition:enter="transition ease-out duration-250"
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
-                         class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                         class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
                     <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Market Prices</h2>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs text-ink-muted">
                             <thead class="border-b border-line text-ink font-bold">
-                                <tr><th class="py-3 px-4">Commodity</th><th class="py-3 px-4">Price</th><th class="py-3 px-4">Market</th><th class="py-3 px-4">Date</th></tr>
+                                <tr><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Commodity</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Price</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Market</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Date</th></tr>
                             </thead>
                             <tbody class="divide-y divide-line/70">
                                 @foreach($priceReferences as $ref)
                                     <tr>
-                                        <td class="py-3 px-4 font-bold text-ink">{{ $ref->commodity->name }} ({{ $ref->commodity->unit }})</td>
-                                        <td class="py-3 px-4 font-display font-extrabold text-brand tabular-nums">Rp {{ number_format($ref->price, 0, ',', '.') }}</td>
-                                        <td class="py-3 px-4">{{ $ref->market_location }}</td>
-                                        <td class="py-3 px-4 font-mono">{{ $ref->recorded_at }}</td>
+                                        <td class="py-3 px-3 sm:px-4 font-bold text-ink whitespace-nowrap">{{ $ref->commodity->name }} ({{ $ref->commodity->unit }})</td>
+                                        <td class="py-3 px-3 sm:px-4 font-display font-extrabold text-brand tabular-nums whitespace-nowrap">Rp {{ number_format($ref->price, 0, ',', '.') }}</td>
+                                        <td class="py-3 px-3 sm:px-4 whitespace-nowrap">{{ $ref->market_location }}</td>
+                                        <td class="py-3 px-3 sm:px-4 font-mono whitespace-nowrap">{{ $ref->recorded_at }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -898,15 +1132,15 @@
                         @endif
                     </div>
 
-                    <div id="buyer-refund-section" class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
-                        <div class="flex items-center justify-between">
+                    <div id="buyer-refund-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
                             <h3 class="font-display font-bold text-base text-ink">Payments &amp; Automatic Refunds</h3>
                             <span class="text-xs font-bold text-wallet tabular-nums">Refund: Rp {{ number_format($totalRefunds, 0, ',', '.') }}</span>
                         </div>
                         @foreach($myRefunds ?? [] as $ref)
-                            <div class="px-3.5 py-2.5 rounded-xl bg-wallet-soft/60 flex items-center justify-between text-xs">
-                                <span class="text-wallet font-bold">{{ $ref->refund_reference }}</span>
-                                <strong class="text-wallet tabular-nums">+ Rp {{ number_format($ref->amount, 0, ',', '.') }}</strong>
+                            <div class="px-3.5 py-2.5 rounded-xl bg-wallet-soft/60 flex items-center justify-between gap-2 text-xs">
+                                <span class="text-wallet font-bold truncate">{{ $ref->refund_reference }}</span>
+                                <strong class="text-wallet tabular-nums shrink-0">+ Rp {{ number_format($ref->amount, 0, ',', '.') }}</strong>
                             </div>
                         @endforeach
                         @foreach($myPayments ?? [] as $pay)
@@ -920,13 +1154,13 @@
                         @endforeach
                     </div>
 
-                    <div id="buyer-agreements-section" class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+                    <div id="buyer-agreements-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
                         <h3 class="font-display font-bold text-base text-ink">Agreements</h3>
                         @forelse($myAgreements ?? [] as $agr)
                             @php $cbi = $agr->collectiveBatchItem; $dem = $cbi?->collectiveBatch?->buyerDemand; @endphp
-                            <div class="py-2 flex items-center justify-between text-xs border-t border-line/60">
-                                <span>#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }} · {{ $dem?->commodity?->name ?? 'Commodity' }} ({{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }})</span>
-                                <strong class="tabular-nums">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
+                            <div class="py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-line/60">
+                                <span class="min-w-0">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }} · {{ $dem?->commodity?->name ?? 'Commodity' }} ({{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }})</span>
+                                <strong class="tabular-nums shrink-0">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
                             </div>
                         @empty
                             <p class="py-4 text-center text-xs text-ink-muted">No agreements yet.</p>
@@ -946,19 +1180,150 @@
         @foreach($commodities as $c)<option value="{{ $c->name }}">Unit: {{ $c->unit }}</option>@endforeach
     </datalist>
 
-    <!-- MODAL 1: DIRECT BUY -->
-    <div x-show="buyModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-        <div class="flex items-center justify-center min-h-screen px-4 py-8">
-            <div @click="buyModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div>
-            <div x-show="buyModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-display font-extrabold text-base text-ink">Buy Product</h3>
-                    <button type="button" @click="buyModal = false" class="text-ink-muted font-bold text-xl">&times;</button>
+    <!-- MODAL 1: PRODUCT DETAIL -->
+    <div x-show="detailModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+        <div @click="detailModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="detailModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <h3 class="font-display font-extrabold text-base text-ink truncate">Product Details</h3>
+                <button type="button" @click="detailModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Close product details">&times;</button>
+            </div>
+
+            <template x-if="detailProduct">
+                <div class="flex flex-col flex-1 min-h-0 overflow-hidden">
+                    <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+                        <div class="relative w-full aspect-[4/3] rounded-2xl bg-ground overflow-hidden border border-line/60">
+                            <template x-if="detailProduct.image_url">
+                                <img :src="detailProduct.image_url" :alt="detailProduct.title" class="w-full h-full object-cover">
+                            </template>
+                            <template x-if="!detailProduct.image_url">
+                                <div class="w-full h-full bg-gradient-to-br from-brand-soft via-emerald-50 to-wallet-soft flex flex-col items-center justify-center text-brand">
+                                    <svg class="w-12 h-12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                                    </svg>
+                                    <span class="text-xs font-bold mt-1.5" x-show="detailProduct.commodity_name" x-text="detailProduct.commodity_name"></span>
+                                </div>
+                            </template>
+                            <span x-show="detailProduct.grade" x-text="detailProduct.grade"
+                                  class="absolute top-3 right-3 bg-surface/95 text-ink text-[11px] font-bold px-2.5 py-1 rounded-full shadow-xs"></span>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span x-show="detailProduct.commodity_name" x-text="detailProduct.commodity_name"
+                                      class="px-2.5 py-0.5 rounded-full bg-brand-soft text-brand font-bold"></span>
+                                <span x-show="detailProduct.seller_city"
+                                      class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-ground text-ink-muted font-semibold">
+                                    <svg class="w-3 h-3 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+                                    </svg>
+                                    <span x-text="detailProduct.seller_city"></span>
+                                </span>
+                            </div>
+
+                            <h4 class="font-display font-extrabold text-lg text-ink leading-snug" x-text="detailProduct.title"></h4>
+
+                            <div class="flex flex-wrap items-baseline justify-between gap-2 pt-1">
+                                <div class="font-display font-extrabold text-xl text-brand tabular-nums">
+                                    <span x-text="'Rp ' + Number(detailProduct.price_per_unit || 0).toLocaleString('id-ID')"></span>
+                                    <span class="text-xs font-normal text-ink-muted" x-text="'/' + (detailProduct.unit || 'kg')"></span>
+                                </div>
+                                <span class="text-xs font-bold tabular-nums"
+                                      :class="detailProduct.available_quantity <= 0 ? 'text-coral' : 'text-ink-muted'"
+                                      x-text="'Stock: ' + Number(detailProduct.available_quantity || 0).toLocaleString('id-ID') + ' ' + (detailProduct.unit || 'kg')"></span>
+                            </div>
+                        </div>
+
+                        <div x-show="detailProduct.seller_name" class="p-3 rounded-2xl bg-ground border border-line/70 flex items-center gap-2.5 text-xs">
+                            <div class="w-8 h-8 rounded-full bg-brand-soft text-brand flex items-center justify-center shrink-0">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" />
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Seller</div>
+                                <div class="font-bold text-ink truncate" x-text="detailProduct.seller_name"></div>
+                            </div>
+                        </div>
+
+                        <div x-show="detailProduct.description" class="space-y-1">
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Description</div>
+                            <p class="text-xs text-ink-muted leading-relaxed whitespace-pre-line" x-text="detailProduct.description"></p>
+                        </div>
+
+                        <div x-show="detailProduct.available_quantity > 0" class="p-3.5 rounded-2xl bg-ground border border-line/70 space-y-3">
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="text-xs font-bold text-ink">Quantity (<span x-text="detailProduct.unit || 'kg'"></span>)</span>
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button"
+                                            @click="detailQty = Math.max(1, Number(detailQty || 1) - 1)"
+                                            class="w-8 h-8 rounded-full bg-surface border border-line text-ink font-bold text-sm hover:bg-brand-soft hover:text-brand cursor-pointer">-</button>
+                                    <input type="number"
+                                           x-model.number="detailQty"
+                                           @change="detailQty = Math.min(Math.max(1, Number(detailQty || 1)), Math.max(1, Number(detailProduct.available_quantity || 1)))"
+                                           min="1"
+                                           :max="detailProduct.available_quantity"
+                                           class="w-16 px-2 py-1.5 rounded-xl border border-line bg-surface text-center text-xs font-bold tabular-nums">
+                                    <button type="button"
+                                            @click="detailQty = Math.min(Math.max(1, Number(detailProduct.available_quantity || 1)), Number(detailQty || 1) + 1)"
+                                            class="w-8 h-8 rounded-full bg-surface border border-line text-ink font-bold text-sm hover:bg-brand-soft hover:text-brand cursor-pointer">+</button>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between pt-2.5 border-t border-line/70 text-xs">
+                                <span class="font-semibold text-ink-muted">Subtotal</span>
+                                <span class="font-display font-extrabold text-base text-brand tabular-nums"
+                                      x-text="'Rp ' + (Number(detailQty || 0) * Number(detailProduct.price_per_unit || 0)).toLocaleString('id-ID')"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex items-center gap-2.5">
+                        <template x-if="detailProduct.available_quantity <= 0">
+                            <button type="button" disabled class="w-full py-2.5 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Sold Out</button>
+                        </template>
+                        <template x-if="detailProduct.available_quantity > 0">
+                            <div class="grid grid-cols-2 gap-2.5 w-full">
+                                <button type="button"
+                                        @click="addToCart(detailProduct.id, detailQty)"
+                                        class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand border border-line transition-colors cursor-pointer">
+                                    + Cart
+                                </button>
+                                <button type="button"
+                                        @click="openBuyProduct(detailProduct.id, detailQty)"
+                                        class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors cursor-pointer">
+                                    Buy Now
+                                </button>
+                            </div>
+                        </template>
+                    </div>
                 </div>
-                <template x-if="selectedProduct">
-                    <form action="{{ route('farmbridge.buy') }}" method="POST" class="space-y-3.5" x-data="{ loading: false }" @submit="loading = true">
-                        @csrf
-                        <input type="hidden" name="product_id" :value="selectedProduct.id">
+            </template>
+        </div>
+    </div>
+
+    <!-- MODAL 2: DIRECT BUY -->
+    <div x-show="buyModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+        <div @click="buyModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="buyModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <h3 class="font-display font-extrabold text-base text-ink">Buy Product</h3>
+                <button type="button" @click="buyModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Close">&times;</button>
+            </div>
+            <template x-if="selectedProduct">
+                <form action="{{ route('farmbridge.buy') }}" method="POST"
+                      class="flex flex-col flex-1 min-h-0 overflow-hidden"
+                      x-data="{ loading: false }" @submit="loading = true">
+                    @csrf
+                    <input type="hidden" name="product_id" :value="selectedProduct.id">
+
+                    <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3.5">
                         <div class="bg-ground p-3.5 rounded-2xl text-xs space-y-1">
                             <div class="font-bold text-sm text-ink" x-text="selectedProduct.title"></div>
                             <div class="text-brand font-bold" x-text="'Rp ' + Number(selectedProduct.price_per_unit).toLocaleString('id-ID') + '/' + selectedProduct.commodity.unit"></div>
@@ -976,76 +1341,249 @@
                             <span>Total</span>
                             <span class="text-base tabular-nums" x-text="'Rp ' + (Number(buyQty || 0) * Number(selectedProduct.price_per_unit)).toLocaleString('id-ID')"></span>
                         </div>
-                        <div class="flex justify-end gap-2">
-                            <button type="button" @click="buyModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground cursor-pointer">Cancel</button>
-                            <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
-                                <span x-text="loading ? '...' : 'Pay'"></span>
-                            </button>
-                        </div>
-                    </form>
-                </template>
-            </div>
+                    </div>
+
+                    <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex justify-end gap-2">
+                        <button type="button" @click="buyModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Cancel</button>
+                        <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
+                            <span x-text="loading ? '...' : 'Pay'"></span>
+                        </button>
+                    </div>
+                </form>
+            </template>
         </div>
     </div>
 
-    <!-- MODAL 2: CART -->
-    <div x-show="cartModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-        <div class="flex items-center justify-center min-h-screen px-4 py-8">
-            <div @click="cartModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div>
-            <div x-show="cartModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-lg w-full p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-display font-extrabold text-base text-ink">My Shopping Cart</h3>
-                    <button type="button" @click="cartModal = false" class="text-ink-muted font-bold text-xl">&times;</button>
+    <!-- MODAL 3: SHOPEE-STYLE CART (localStorage) -->
+    <div x-show="cartModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+        <div @click="cartModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="cartModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h3 class="font-display font-extrabold text-base text-ink truncate">My Shopping Cart</h3>
+                    <span x-show="cartTypeCount > 0" x-text="cartTypeCount + ' items'"
+                          class="px-2 py-0.5 rounded-full bg-brand-soft text-brand text-[11px] font-bold shrink-0"></span>
                 </div>
-                @if($cartCount > 0)
-                    <div class="divide-y divide-line max-h-60 overflow-y-auto mb-4">
-                        @foreach($cartItems as $ci)
-                            <div class="py-3 flex items-center justify-between gap-2 text-xs">
-                                <div>
-                                    <strong class="text-ink block">{{ $ci->product->title }}</strong>
-                                    <span class="text-ink-muted">Rp {{ number_format($ci->product->price_per_unit, 0, ',', '.') }}</span>
+                <button type="button" @click="cartModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Close cart">&times;</button>
+            </div>
+
+            <div class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+                <template x-if="cartItems.length === 0">
+                    <div class="py-12 text-center space-y-3">
+                        <div class="w-14 h-14 rounded-2xl bg-brand-soft text-brand mx-auto flex items-center justify-center">
+                            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+                            </svg>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-ink">Your cart is empty</p>
+                            <p class="text-xs text-ink-muted mt-1">Browse fresh harvests in the catalog and add products to your cart.</p>
+                        </div>
+                        <button type="button" @click="cartModal = false; switchTab('marketplace')"
+                                class="px-5 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer">
+                            Browse Catalog
+                        </button>
+                    </div>
+                </template>
+
+                <template x-if="cartItems.length > 0">
+                    <div class="space-y-3.5">
+                        <!-- Select All Bar -->
+                        <div class="px-3.5 py-2.5 rounded-2xl bg-ground border border-line/70 flex items-center justify-between gap-2 text-xs">
+                            <label class="inline-flex items-center gap-2.5 font-bold text-ink cursor-pointer select-none">
+                                <input type="checkbox"
+                                       :checked="allCartChecked"
+                                       @change="toggleAllCart($event.target.checked)"
+                                       class="w-4 h-4 rounded border-line text-brand focus:ring-brand cursor-pointer">
+                                <span>Select All (<span x-text="cartItems.length"></span>)</span>
+                            </label>
+                            <span class="text-[11px] font-semibold text-ink-muted" x-text="checkedCartItems.length + ' selected'"></span>
+                        </div>
+
+                        <!-- Grouped by Seller -->
+                        <template x-for="group in cartGroups" :key="group.seller_id">
+                            <div class="rounded-2xl border border-line/80 bg-surface overflow-hidden">
+                                <div class="px-3.5 py-2.5 bg-ground/70 border-b border-line/70 flex items-center justify-between gap-2">
+                                    <label class="inline-flex items-center gap-2.5 min-w-0 cursor-pointer select-none">
+                                        <input type="checkbox"
+                                               :checked="group.items.every(i => i.checked)"
+                                               @change="toggleCartSeller(group.seller_id, $event.target.checked)"
+                                               class="w-4 h-4 rounded border-line text-brand focus:ring-brand cursor-pointer shrink-0">
+                                        <svg class="w-4 h-4 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" />
+                                        </svg>
+                                        <span class="font-display font-bold text-xs text-ink truncate" x-text="group.seller_name"></span>
+                                    </label>
+                                    <span x-show="group.seller_city" x-text="group.seller_city" class="text-[11px] text-ink-muted shrink-0 truncate max-w-[110px]"></span>
                                 </div>
-                                <div class="flex items-center gap-1.5">
-                                    <form action="{{ route('farmbridge.cart.update') }}" method="POST" class="flex items-center gap-1">
-                                        @csrf<input type="hidden" name="product_id" value="{{ $ci->product->id }}">
-                                        <input type="number" name="quantity" value="{{ $ci->quantity }}" min="1" max="{{ $ci->product->available_quantity }}" class="w-14 px-2 py-1 rounded-lg border border-line text-center font-bold text-xs">
-                                        <button type="submit" class="px-2.5 py-1 rounded-full bg-ground font-bold">Update</button>
-                                    </form>
-                                    <form action="{{ route('farmbridge.cart.remove') }}" method="POST">
-                                        @csrf<input type="hidden" name="product_id" value="{{ $ci->product->id }}">
-                                        <button type="submit" class="px-2.5 py-1 rounded-full text-coral font-bold">Remove</button>
-                                    </form>
+
+                                <div class="divide-y divide-line/60">
+                                    <template x-for="item in group.items" :key="item.id">
+                                        <div class="p-3 sm:p-3.5 flex items-start gap-2.5 sm:gap-3">
+                                            <input type="checkbox"
+                                                   :checked="item.checked"
+                                                   @change="toggleCartItem(item.id, $event.target.checked)"
+                                                   class="mt-1 w-4 h-4 rounded border-line text-brand focus:ring-brand cursor-pointer shrink-0">
+
+                                            <div class="w-16 h-12 rounded-xl bg-ground overflow-hidden border border-line/60 shrink-0">
+                                                <template x-if="item.image_url">
+                                                    <img :src="item.image_url" :alt="item.title" class="w-full h-full object-cover">
+                                                </template>
+                                                <template x-if="!item.image_url">
+                                                    <div class="w-full h-full bg-brand-soft text-brand flex items-center justify-center">
+                                                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909" />
+                                                        </svg>
+                                                    </div>
+                                                </template>
+                                            </div>
+
+                                            <div class="flex-1 min-w-0 space-y-1.5">
+                                                <div class="flex items-start justify-between gap-2">
+                                                    <div class="min-w-0">
+                                                        <div class="font-bold text-xs text-ink line-clamp-1" x-text="item.title"></div>
+                                                        <div class="text-[11px] text-ink-muted">
+                                                            <span x-text="'Rp ' + Number(item.price || 0).toLocaleString('id-ID') + '/' + (item.unit || 'kg')"></span>
+                                                            <span x-show="item.grade" x-text="' · ' + item.grade"></span>
+                                                        </div>
+                                                    </div>
+                                                    <button type="button" @click="removeCartItem(item.id)"
+                                                            class="text-[11px] font-bold text-coral hover:underline cursor-pointer shrink-0">
+                                                        Remove
+                                                    </button>
+                                                </div>
+
+                                                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                    <div class="inline-flex items-center gap-1">
+                                                        <button type="button"
+                                                                @click="updateCartQty(item.id, Number(item.qty || 1) - 1)"
+                                                                class="w-7 h-7 rounded-full bg-ground border border-line text-ink font-bold text-xs hover:bg-brand-soft hover:text-brand cursor-pointer">-</button>
+                                                        <input type="number"
+                                                               :value="item.qty"
+                                                               @change="updateCartQty(item.id, $event.target.value); $event.target.value = Math.min(Math.max(1, Number(item.stock || 1)), Math.max(1, Number($event.target.value || 1)))"
+                                                               min="1"
+                                                               :max="Math.max(1, Number(item.stock || 1))"
+                                                               class="w-12 px-1.5 py-1 rounded-lg border border-line text-center text-xs font-bold tabular-nums">
+                                                        <button type="button"
+                                                                @click="updateCartQty(item.id, Number(item.qty || 1) + 1)"
+                                                                class="w-7 h-7 rounded-full bg-ground border border-line text-ink font-bold text-xs hover:bg-brand-soft hover:text-brand cursor-pointer">+</button>
+                                                        <span class="text-[11px] text-ink-muted ml-1" x-text="item.unit || 'kg'"></span>
+                                                    </div>
+
+                                                    <div class="font-display font-extrabold text-xs sm:text-sm text-brand tabular-nums">
+                                                        <span x-text="'Rp ' + (Number(item.price || 0) * Number(item.qty || 0)).toLocaleString('id-ID')"></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
                                 </div>
                             </div>
-                        @endforeach
+                        </template>
                     </div>
-                    <form action="{{ route('farmbridge.cart.checkout') }}" method="POST" class="space-y-3 pt-3 border-t border-line" x-data="{ loading: false }" @submit="loading = true">
-                        @csrf
-                        <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Address</label>
-                            <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></textarea>
-                        </div>
-                        @include('partials.payment-methods')
-                        <div class="p-3 bg-brand-soft rounded-2xl flex justify-between items-center text-xs font-bold text-brand">
-                            <span>Total</span>
-                            <span class="text-base tabular-nums">Rp {{ number_format($cartTotal ?? 0, 0, ',', '.') }}</span>
-                        </div>
-                        <div class="flex justify-end gap-2">
-                            <button type="button" @click="cartModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Close</button>
-                            <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60">
-                                <span x-text="loading ? '...' : 'Checkout'"></span>
-                            </button>
-                        </div>
-                    </form>
-                @else
-                    <div class="py-8 text-center text-xs text-ink-muted">Your cart is empty.</div>
-                @endif
+                </template>
+            </div>
+
+            <div class="shrink-0 px-4 sm:px-5 py-3.5 border-t border-line/80 bg-surface flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="text-[11px] font-semibold text-ink-muted">
+                        Selected Total (<span x-text="checkedCartItems.length"></span>)
+                    </div>
+                    <div class="font-display font-extrabold text-base sm:text-lg text-brand tabular-nums"
+                         x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></div>
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" @click="cartModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Close</button>
+                    <button type="button"
+                            @click="openCheckoutSummary()"
+                            :disabled="checkedCartItems.length === 0"
+                            class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                        Checkout (<span x-text="checkedCartItems.length"></span>)
+                    </button>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- MODAL 3: CREATE COLLECTIVE DEMAND -->
-    <div x-show="newDemandModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true"
+    <!-- MODAL 4: CHECKOUT SUMMARY & PAYMENT (Selected Items Only) -->
+    <div x-show="checkoutSummaryModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+        <div @click="checkoutSummaryModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="checkoutSummaryModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <h3 class="font-display font-extrabold text-base text-ink">Checkout Summary</h3>
+                <button type="button" @click="checkoutSummaryModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Close checkout summary">&times;</button>
+            </div>
+
+            <form action="{{ route('farmbridge.cart.checkout') }}" method="POST"
+                  class="flex flex-col flex-1 min-h-0 overflow-hidden"
+                  x-data="{ loading: false }" @submit="loading = true">
+                @csrf
+                <input type="hidden" name="_tab" value="my_activity">
+                <template x-for="(item, idx) in checkedCartItems" :key="'chk_in_' + item.id">
+                    <div>
+                        <input type="hidden" :name="`items[${idx}][product_id]`" :value="item.id">
+                        <input type="hidden" :name="`items[${idx}][quantity]`" :value="item.qty">
+                    </div>
+                </template>
+
+                <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+                    <div class="space-y-3">
+                        <template x-for="group in checkedCartGroups" :key="'sum_' + group.seller_id">
+                            <div class="rounded-2xl border border-line/80 p-3.5 space-y-2.5 bg-ground/50">
+                                <div class="text-xs font-display font-bold text-ink flex items-center justify-between gap-2">
+                                    <span x-text="group.seller_name" class="truncate"></span>
+                                    <span x-show="group.seller_city" x-text="group.seller_city" class="text-[11px] font-normal text-ink-muted shrink-0"></span>
+                                </div>
+                                <div class="divide-y divide-line/60">
+                                    <template x-for="item in group.items" :key="'sum_item_' + item.id">
+                                        <div class="py-2 flex items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <div class="font-bold text-ink truncate" x-text="item.title"></div>
+                                                <div class="text-[11px] text-ink-muted" x-text="item.qty + ' ' + (item.unit || 'kg') + ' × Rp ' + Number(item.price || 0).toLocaleString('id-ID')"></div>
+                                            </div>
+                                            <strong class="text-ink tabular-nums shrink-0" x-text="'Rp ' + (Number(item.price || 0) * Number(item.qty || 0)).toLocaleString('id-ID')"></strong>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Address</label>
+                        <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></textarea>
+                    </div>
+
+                    @include('partials.payment-methods')
+
+                    <div class="p-3.5 rounded-2xl bg-brand-soft flex items-center justify-between text-xs font-bold text-brand">
+                        <span>Selected Total (<span x-text="checkedCartItems.length"></span> items)</span>
+                        <span class="text-base tabular-nums" x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></span>
+                    </div>
+                </div>
+
+                <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex items-center justify-between gap-2">
+                    <button type="button" @click="checkoutSummaryModal = false; cartModal = true"
+                            class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">
+                        &larr; Back to Cart
+                    </button>
+                    <button type="submit" :disabled="loading || checkedCartItems.length === 0"
+                            class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span x-text="loading ? '...' : 'Confirm & Pay'"></span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 5: CREATE COLLECTIVE DEMAND -->
+    <div x-show="newDemandModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true"
          x-data="{
             demandCommodity: 'Cabai Merah Keriting',
             demandQty: 1000,
@@ -1060,15 +1598,20 @@
             },
             get systemPrice() { return Number(this.marketPrice) + Number(this.shippingCost); }
          }">
-        <div class="flex items-center justify-center min-h-screen px-4 py-8">
-            <div @click="newDemandModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div>
-            <div x-show="newDemandModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <h3 class="font-display font-extrabold text-base text-ink">Create Demand</h3>
-                    <button type="button" @click="newDemandModal = false" class="text-ink-muted font-bold text-xl">&times;</button>
-                </div>
-                <form action="{{ route('farmbridge.create-demand') }}" method="POST" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">
-                    @csrf
+        <div @click="newDemandModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="newDemandModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <h3 class="font-display font-extrabold text-base text-ink">Create Demand</h3>
+                <button type="button" @click="newDemandModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Close">&times;</button>
+            </div>
+            <form action="{{ route('farmbridge.create-demand') }}" method="POST"
+                  class="flex flex-col flex-1 min-h-0 overflow-hidden"
+                  x-data="{ loading: false }" @submit="loading = true">
+                @csrf
+                <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
                     <div class="grid grid-cols-3 gap-2">
                         <div class="col-span-2">
                             <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Commodity</label>
@@ -1102,14 +1645,14 @@
                         <span>Estimated Escrow</span>
                         <span x-text="'Rp ' + (Number(systemPrice) * Number(demandQty || 0)).toLocaleString('id-ID')"></span>
                     </div>
-                    <div class="flex justify-end gap-2">
-                        <button type="button" @click="newDemandModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button>
-                        <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60">
-                            <span x-text="loading ? '...' : 'Save'"></span>
-                        </button>
-                    </div>
-                </form>
-            </div>
+                </div>
+                <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex justify-end gap-2">
+                    <button type="button" @click="newDemandModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Cancel</button>
+                    <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
+                        <span x-text="loading ? '...' : 'Save'"></span>
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </body>
