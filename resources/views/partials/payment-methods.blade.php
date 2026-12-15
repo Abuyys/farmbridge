@@ -1,5 +1,5 @@
 <div x-data="{ method: '{{ $defaultMethod ?? 'qris' }}' }" class="space-y-2.5">
-    <label class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider">Payment Method</label>
+    <label class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider">Metode Pembayaran</label>
     <div class="grid grid-cols-2 gap-2">
         <label class="cursor-pointer block">
             <input type="radio" name="payment_method" value="qris" x-model="method" class="peer sr-only" required>

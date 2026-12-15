@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Login — FarmBridge</title>
+    <title>Masuk — FarmBridge</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
@@ -125,76 +125,165 @@
     </div>
 
     <!-- Header Pill Mengambang (Senada dengan Landing Page) -->
-    <header class="pt-5 px-4 sm:px-6 z-20">
-        <div class="max-w-4xl mx-auto bg-white/80 backdrop-blur-xl border border-white/80 rounded-full px-4 sm:px-6 py-2.5 shadow-[0_10px_30px_rgba(7,92,70,0.10)] flex items-center justify-between gap-3">
-            <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 shrink-0">
-                <div class="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                    </svg>
-                </div>
-                <span class="font-display font-extrabold text-base tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
-            </a>
-
-            <div class="inline-flex items-center p-1 rounded-full bg-slate-100/80 border border-slate-200/70">
-                <span class="px-4 py-1.5 rounded-full bg-brand text-white text-xs font-bold shadow-xs">Login</span>
-                <a href="{{ route('register') }}" class="px-4 py-1.5 rounded-full text-xs font-bold text-ink hover:text-brand transition-colors">Sign Up</a>
-            </div>
-        </div>
-    </header>
-
-    <!-- Kartu Login Transparan Putih di Tengah -->
-    <main class="flex-1 flex items-center justify-center px-4 py-10 z-10"
-          x-data="{ showPass: false }">
-        <div class="card-enter w-full max-w-[400px] bg-white/75 backdrop-blur-2xl border border-white/80 rounded-[32px] p-7 sm:p-9 shadow-[0_24px_64px_-12px_rgba(7,92,70,0.22)]">
-
-            <div class="text-center mb-7">
-                <h1 class="font-display font-extrabold text-2xl sm:text-[28px] tracking-tight text-ink">Login</h1>
-            </div>
-
-            <form action="{{ route('login.attempt') }}" method="POST" class="space-y-4">
-                @csrf
-
-                <div>
-                    <label for="email" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Email</label>
-                    <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus
-                           placeholder="name@email.com"
-                           class="w-full px-4 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('email') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
-                    @error('email')
-                        <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
-                    @enderror
+    <div class="contents" x-data="{ faqOpen: false }" @keydown.escape.window="faqOpen = false">
+        <header class="pt-5 px-4 sm:px-6 z-20">
+            <div class="max-w-4xl mx-auto bg-white/80 backdrop-blur-xl border border-white/80 rounded-full px-3.5 sm:px-5 py-2.5 shadow-[0_10px_30px_rgba(7,92,70,0.10)] flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                    <a href="{{ route('farmbridge.index') }}"
+                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100/90 hover:bg-brand-soft text-xs font-bold text-ink hover:text-brand border border-slate-200/80 transition-colors">
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg>
+                        <span>Kembali</span>
+                    </a>
+                    <a href="{{ route('farmbridge.index') }}" class="hidden sm:flex items-center gap-2 shrink-0">
+                        <div class="w-7 h-7 rounded-full bg-brand text-white flex items-center justify-center">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
+                            </svg>
+                        </div>
+                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
+                    </a>
                 </div>
 
-                <div>
-                    <label for="password" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Password</label>
-                    <div class="relative">
-                        <input id="password" name="password" :type="showPass ? 'text' : 'password'" required
-                               placeholder="••••••••"
-                               class="w-full pl-4 pr-14 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('password') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
-                        <button type="button" @click="showPass = !showPass"
-                                class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-ink-muted hover:text-brand transition-colors"
-                                x-text="showPass ? 'Hide' : 'Show'"></button>
+                <div class="flex items-center gap-2 shrink-0">
+                    <div class="inline-flex items-center p-1 rounded-full bg-slate-100/80 border border-slate-200/70">
+                        <span class="px-3.5 sm:px-4 py-1.5 rounded-full bg-brand text-white text-xs font-bold shadow-xs">Masuk</span>
+                        <a href="{{ route('register') }}" class="px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-bold text-ink hover:text-brand transition-colors">Daftar</a>
                     </div>
-                    @error('password')
-                        <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
-                    @enderror
+                    <button type="button" @click="faqOpen = true"
+                            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-brand-soft border border-slate-200/90 text-xs font-bold text-ink hover:text-brand transition-colors">
+                        <svg class="w-3.5 h-3.5 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z" /></svg>
+                        <span>FAQ</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Kartu Login Transparan Putih di Tengah -->
+        <main class="flex-1 flex items-center justify-center px-4 py-8 z-10"
+              x-data="{
+                  showPass: false,
+                  showDemo: false,
+                  fillDemo(email) {
+                      const emailInput = document.getElementById('email');
+                      const passInput = document.getElementById('password');
+                      if (emailInput) emailInput.value = email;
+                      if (passInput) passInput.value = 'password';
+                  }
+              }">
+            <div class="card-enter w-full max-w-[420px] bg-white/80 backdrop-blur-2xl border border-white/80 rounded-[32px] p-7 sm:p-8 shadow-[0_24px_64px_-12px_rgba(7,92,70,0.22)]">
+
+                <div class="text-center mb-6">
+                    <h1 class="font-display font-extrabold text-2xl sm:text-[28px] tracking-tight text-ink">Masuk</h1>
                 </div>
 
-                <div class="flex items-center justify-between pt-0.5 text-xs">
-                    <label class="inline-flex items-center gap-2 cursor-pointer text-ink-muted">
-                        <input type="checkbox" name="remember" class="rounded border-slate-300 text-brand focus:ring-brand">
-                        <span>Remember me</span>
-                    </label>
-                    <a href="{{ route('register') }}" class="font-bold text-brand hover:underline">Sign Up</a>
-                </div>
+                <form action="{{ route('login.attempt') }}" method="POST" class="space-y-4">
+                    @csrf
 
-                <button type="submit"
-                        class="w-full mt-2 py-3.5 px-6 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.98]">
-                    Login
-                </button>
-            </form>
+                    <div>
+                        <label for="email" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Email</label>
+                        <input id="email" name="email" type="email" value="{{ old('email') }}" required autofocus
+                               placeholder="nama@email.com"
+                               class="w-full px-4 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('email') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
+                        @error('email')
+                            <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="password" class="block text-[11px] font-bold text-ink-muted uppercase tracking-wider mb-1.5">Kata Sandi</label>
+                        <div class="relative">
+                            <input id="password" name="password" :type="showPass ? 'text' : 'password'" required
+                                   placeholder="••••••••"
+                                   class="w-full pl-4 pr-24 py-3 rounded-2xl bg-white/80 focus:bg-white border {{ $errors->has('password') ? 'border-red-400' : 'border-slate-200/90' }} text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
+                            <button type="button" @click="showPass = !showPass"
+                                    class="absolute right-3.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-ink-muted hover:text-brand transition-colors"
+                                    x-text="showPass ? 'Sembunyikan' : 'Tampilkan'"></button>
+                        </div>
+                        @error('password')
+                            <p class="mt-1.5 text-xs text-red-600 font-medium">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="flex items-center justify-between pt-0.5 text-xs">
+                        <label class="inline-flex items-center gap-2 cursor-pointer text-ink-muted">
+                            <input type="checkbox" name="remember" class="rounded border-slate-300 text-brand focus:ring-brand">
+                            <span>Ingat saya</span>
+                        </label>
+                        <a href="{{ route('register') }}" class="font-bold text-brand hover:underline">Daftar Akun</a>
+                    </div>
+
+                    <button type="submit"
+                            class="w-full mt-2 py-3.5 px-6 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-sm shadow-sm transition-all duration-150 active:scale-[0.98]">
+                        Masuk
+                    </button>
+                </form>
+
+                <!-- Akun Demo (1-Klik Isi Otomatis) -->
+                <div class="mt-5 pt-4 border-t border-slate-200/80">
+                    <button type="button" @click="showDemo = !showDemo"
+                            class="w-full flex items-center justify-between text-xs font-bold text-ink-muted hover:text-brand transition-colors">
+                        <span>Akun Demo Pengujian (Klik untuk Lihat)</span>
+                        <svg class="w-4 h-4 transition-transform duration-200" :class="showDemo ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
+                    </button>
+
+                    <div x-show="showDemo" x-cloak x-transition class="mt-3 space-y-2">
+                        @php
+                            $demoAccounts = [
+                                ['role' => 'Pembeli', 'email' => 'buyer@farmbridge.com', 'badge' => 'bg-sky-50 text-sky-700 border-sky-200'],
+                                ['role' => 'Petani 1', 'email' => 'petani@farmbridge.com', 'badge' => 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                ['role' => 'Petani 2', 'email' => 'siti@farmbridge.com', 'badge' => 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                                ['role' => 'Admin', 'email' => 'admin@farmbridge.com', 'badge' => 'bg-slate-100 text-slate-700 border-slate-200'],
+                            ];
+                        @endphp
+                        @foreach($demoAccounts as $acc)
+                            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/90 border border-slate-200/80 text-xs">
+                                <div class="min-w-0">
+                                    <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border {{ $acc['badge'] }} mb-0.5">{{ $acc['role'] }}</span>
+                                    <p class="font-semibold text-ink truncate">{{ $acc['email'] }}</p>
+                                </div>
+                                <button type="button" @click="fillDemo('{{ $acc['email'] }}')"
+                                        class="px-3 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-[11px] font-bold transition-colors shrink-0">
+                                    Isi Otomatis
+                                </button>
+                            </div>
+                        @endforeach
+                        <p class="text-[11px] text-ink-muted text-center pt-1">Kata sandi semua akun demo: <span class="font-bold text-ink">password</span></p>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Modal FAQ -->
+        <div x-show="faqOpen" x-cloak
+             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-xs"
+             @click.self="faqOpen = false"
+             x-transition.opacity>
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden" @click.stop>
+                <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                    <h2 class="font-display font-extrabold text-base text-ink">Pertanyaan Umum (FAQ)</h2>
+                    <button type="button" @click="faqOpen = false" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold">✕</button>
+                </div>
+                <div class="p-6 space-y-4 overflow-y-auto text-xs sm:text-sm text-ink-muted leading-relaxed">
+                    <div>
+                        <p class="font-bold text-ink mb-1">1. Apa itu FarmBridge?</p>
+                        <p>FarmBridge adalah marketplace pertanian yang menghubungkan petani langsung dengan pembeli (rumah tangga, restoran, hingga distributor) dengan harga pasar transparan.</p>
+                    </div>
+                    <div>
+                        <p class="font-bold text-ink mb-1">2. Bagaimana sistem Pembelian Langsung &amp; Kolektif?</p>
+                        <p>Pembelian Langsung cocok untuk belanja harian dari satu petani. Untuk kebutuhan partai besar, pembeli dapat membuat Permintaan Kolektif agar beberapa petani dapat urun pasok bersama.</p>
+                    </div>
+                    <div>
+                        <p class="font-bold text-ink mb-1">3. Apakah transaksi dan dana pembeli aman?</p>
+                        <p>Ya. Pembayaran ditahan dengan aman dan baru diteruskan kepada petani setelah pembeli mengonfirmasi bahwa barang sudah diterima.</p>
+                    </div>
+                    <div>
+                        <p class="font-bold text-ink mb-1">4. Bagaimana cara daftar akun baru?</p>
+                        <p>Klik tombol Daftar, pilih peran Pembeli atau Petani, lalu isi nama usaha/petani, email, dan kata sandi Anda.</p>
+                    </div>
+                </div>
+            </div>
         </div>
-    </main>
+    </div>
 
     <div class="h-6"></div>
 

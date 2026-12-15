@@ -144,8 +144,8 @@
     <!-- Daftar Kontak -->
     <div class="border-b lg:border-b-0 lg:border-r border-line/80 flex flex-col bg-ground/35">
         <div class="p-4 border-b border-line/70 space-y-2.5 bg-surface">
-            <h2 class="font-display font-extrabold text-base text-ink">Chat Farmer &amp; Buyer</h2>
-            <input type="text" x-model="contactSearch" placeholder="Search name or city..."
+            <h2 class="font-display font-extrabold text-base text-ink">Chat Petani &amp; Pembeli</h2>
+            <input type="text" x-model="contactSearch" placeholder="Cari nama atau kota..."
                    class="w-full px-3.5 py-2 rounded-xl border border-line bg-ground text-xs text-ink focus:bg-surface">
         </div>
         <div class="flex-1 overflow-y-auto divide-y divide-line/60 max-h-60 lg:max-h-[460px]">
@@ -156,7 +156,7 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5">
                             <span class="font-bold text-xs text-ink truncate" x-text="c.label"></span>
-                            <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-ground text-ink-muted" x-text="c.role"></span>
+                            <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-ground text-ink-muted" x-text="c.role === 'farmer' ? 'Petani' : (c.role === 'buyer' ? 'Pembeli' : c.role)"></span>
                         </div>
                         <div class="text-[11px] text-ink-muted truncate mt-0.5" x-text="c.last_message || (c.name + (c.city ? ' · ' + c.city : ''))"></div>
                     </div>
@@ -167,7 +167,7 @@
                 </button>
             </template>
             <template x-if="contactList.length === 0">
-                <div class="p-6 text-center text-xs text-ink-muted">No contacts found.</div>
+                <div class="p-6 text-center text-xs text-ink-muted">Kontak tidak ditemukan.</div>
             </template>
         </div>
     </div>
@@ -179,17 +179,17 @@
                 <div class="px-5 py-3.5 border-b border-line/70 flex items-center justify-between gap-3 bg-surface">
                     <div class="min-w-0">
                         <div class="font-display font-bold text-sm text-ink truncate" x-text="activePartner.label"></div>
-                        <div class="text-[11px] text-ink-muted truncate" x-text="activePartner.name + (activePartner.city ? ' · ' + activePartner.city : '') + ' (' + activePartner.role + ')'"></div>
+                        <div class="text-[11px] text-ink-muted truncate" x-text="activePartner.name + (activePartner.city ? ' · ' + activePartner.city : '') + ' (' + (activePartner.role === 'farmer' ? 'Petani' : (activePartner.role === 'buyer' ? 'Pembeli' : activePartner.role)) + ')'"></div>
                     </div>
                     <button type="button" @click="loadMessages(activePartner.id)"
                             class="px-3 py-1 rounded-full text-[11px] font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand cursor-pointer">
-                        Refresh
+                        Muat Ulang
                     </button>
                 </div>
 
                 <div x-ref="chatScrollBox" class="flex-1 overflow-y-auto p-4 space-y-2.5 bg-ground/40 max-h-[360px] min-h-[260px]">
                     <template x-if="activeMessages.length === 0">
-                        <div class="py-12 text-center text-xs text-ink-muted">Start chatting with <strong x-text="activePartner.label"></strong> about harvest stock, delivery landmarks, or collective orders.</div>
+                        <div class="py-12 text-center text-xs text-ink-muted">Mulai obrolan dengan <strong x-text="activePartner.label"></strong> tentang stok panen, patokan lokasi kirim, atau pasokan kolektif.</div>
                     </template>
                     <template x-for="m in activeMessages" :key="m.id">
                         <div class="flex" :class="Number(m.sender_id) === {{ (int) ($currentUser?->id ?? 0) }} ? 'justify-end' : 'justify-start'">
@@ -207,17 +207,17 @@
                       class="p-3.5 border-t border-line/70 bg-surface flex items-center gap-2">
                     @csrf
                     <input type="hidden" name="receiver_id" :value="activePartner.id">
-                    <input type="text" name="message" x-model="draftMessage" placeholder="Write a message..."
+                    <input type="text" name="message" x-model="draftMessage" placeholder="Tulis pesan..."
                            class="flex-1 px-4 py-2.5 rounded-full border border-line bg-ground text-xs text-ink focus:bg-surface focus:ring-2 focus:ring-brand/25 focus:border-brand" required>
                     <button type="submit" :disabled="sending || !draftMessage.trim()"
                             class="px-5 py-2.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0">
-                        <span x-text="sending ? '...' : 'Send'"></span>
+                        <span x-text="sending ? '...' : 'Kirim'"></span>
                     </button>
                 </form>
             </div>
         </template>
         <template x-if="!activePartner">
-            <div class="flex-1 flex items-center justify-center p-10 text-xs text-ink-muted">Select a contact to start chatting.</div>
+            <div class="flex-1 flex items-center justify-center p-10 text-xs text-ink-muted">Pilih kontak untuk mulai mengobrol.</div>
         </template>
     </div>
 </div>

@@ -84,7 +84,7 @@
              x-transition:leave-end="opacity-0 -translate-y-6 scale-95"
              class="pointer-events-auto bg-white/95 backdrop-blur-md border border-sky-200 rounded-2xl px-4 py-3 shadow-[0_16px_40px_-10px_rgba(7,89,133,0.20)] flex items-center justify-between gap-3">
             <span class="text-xs font-semibold text-sky-900">
-                <strong>Collective Deadline Closed:</strong> {{ count($newlyClosedDemands) }} collective demand(s) expired and remaining funds were refunded.
+                <strong>Penutupan Deadline Kolektif:</strong> {{ count($newlyClosedDemands) }} permintaan kolektif berakhir dan dana sisa dikembalikan.
             </span>
             <button type="button" @click="show = false" class="text-sky-400 hover:text-sky-700 font-bold text-lg leading-none px-1 cursor-pointer shrink-0">&times;</button>
         </div>
@@ -102,7 +102,7 @@
              x-transition:leave-start="opacity-100 translate-y-0 scale-100"
              x-transition:leave-end="opacity-0 -translate-y-6 scale-95"
              class="pointer-events-auto bg-white/95 backdrop-blur-md border border-red-200 rounded-2xl px-4 py-3 shadow-[0_16px_40px_-10px_rgba(185,28,28,0.20)] flex items-center justify-between gap-3">
-            <span class="text-xs font-semibold text-red-800">{{ count($newlyAutoCancelled) }} supply contribution(s) were auto-cancelled due to shipping deadline expiration.</span>
+            <span class="text-xs font-semibold text-red-800">{{ count($newlyAutoCancelled) }} pasokan kolektif dibatalkan otomatis karena melewati batas waktu pengiriman.</span>
             <button type="button" @click="show = false" class="text-red-400 hover:text-red-700 font-bold text-lg leading-none px-1 cursor-pointer shrink-0">&times;</button>
         </div>
     @endif
@@ -120,7 +120,7 @@
              x-transition:leave-end="opacity-0 -translate-y-6 scale-95"
              class="pointer-events-auto bg-white/95 backdrop-blur-md border border-amber-200 rounded-2xl px-4 py-3 shadow-[0_16px_40px_-10px_rgba(180,83,9,0.20)] flex items-center justify-between gap-3">
             <span class="text-xs font-semibold text-amber-900">
-                <strong>Order Cancelled:</strong> {{ count($cancelledOrderAlerts) }} order(s) cancelled by buyer before shipment.
+                <strong>Pesanan Dibatalkan:</strong> {{ count($cancelledOrderAlerts) }} pesanan dibatalkan oleh pembeli sebelum dikirim.
             </span>
             <button type="button" @click="show = false" class="text-amber-500 hover:text-amber-800 font-bold text-lg leading-none px-1 cursor-pointer shrink-0">&times;</button>
         </div>

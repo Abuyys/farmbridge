@@ -37,7 +37,7 @@
             const clampedQty = Math.min(Math.max(1, Number(qty || 1)), Math.max(1, maxStock));
             return {
                 id: Number(product.id),
-                title: String(product.title || 'Product'),
+                title: String(product.title || 'Produk'),
                 price: Number(product.price_per_unit || 0),
                 unit: String(product.unit || 'kg'),
                 grade: product.grade ? String(product.grade) : '',
@@ -45,7 +45,7 @@
                 image_url: product.image_url ? String(product.image_url) : '',
                 commodity_name: product.commodity_name ? String(product.commodity_name) : '',
                 seller_id: Number(product.seller_id || 0),
-                seller_name: String(product.seller_name || 'Partner Farmer'),
+                seller_name: String(product.seller_name || 'Petani Mitra'),
                 seller_city: product.seller_city ? String(product.seller_city) : '',
                 qty: clampedQty,
                 checked: typeof existingChecked === 'boolean' ? existingChecked : true
