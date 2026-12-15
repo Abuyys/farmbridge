@@ -1,5 +1,5 @@
 @php
-    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || !empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest');
+    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || (($filters['sort'] ?? 'latest') !== 'latest');
     $featuredPrices = isset($priceReferences) ? $priceReferences->take(4) : collect();
     $allPriceCount = isset($priceReferences) ? $priceReferences->count() : 0;
 @endphp
@@ -54,7 +54,7 @@
         function landingNav() {
             return {
                 showAllPrices: false,
-                showAdvancedFilter: {{ (!empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest')) ? 'true' : 'false' }},
+                showAdvancedFilter: {{ (($filters['sort'] ?? 'latest') !== 'latest') ? 'true' : 'false' }},
                 activeSection: 'katalog',
                 hoveredSection: null,
                 pillLeft: 6,
@@ -242,9 +242,6 @@
                     @if(!empty($filters['commodity']))
                         <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
                     @endif
-                    @if(!empty($filters['grade']))
-                        <input type="hidden" name="grade" value="{{ $filters['grade'] }}">
-                    @endif
                     @if(!empty($filters['sort']))
                         <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
                     @endif
@@ -267,13 +264,13 @@
 
             <!-- 1-Click Quick Category Chips -->
             <div class="flex items-center gap-2 overflow-x-auto pb-1">
-                <a href="{{ route('farmbridge.index', array_filter(['q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}#katalog"
+                <a href="{{ route('farmbridge.index', array_filter(['q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}#katalog"
                    class="px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-white text-ink border-line hover:bg-brand-soft hover:text-brand' }}">
                     All
                 </a>
                 @foreach($commodities as $c)
                     @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
-                    <a href="{{ route('farmbridge.index', array_filter(['commodity' => $c->id, 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}#katalog"
+                    <a href="{{ route('farmbridge.index', array_filter(['commodity' => $c->id, 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}#katalog"
                        class="px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ $isSelectedComm ? 'bg-brand text-white border-brand shadow-xs' : 'bg-white text-ink border-line hover:bg-brand-soft hover:text-brand' }}">
                         {{ $c->name }}
                     </a>
@@ -283,14 +280,9 @@
             <!-- Optional Advanced Filter Bar -->
             <form x-show="showAdvancedFilter" x-cloak x-transition
                   action="{{ route('farmbridge.index') }}#katalog" method="GET"
-                  class="bg-white rounded-2xl border border-line p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  class="bg-white rounded-2xl border border-line p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
                 <input type="hidden" name="commodity" value="{{ $filters['commodity'] ?? '' }}">
-                <div>
-                    <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Quality Grade</label>
-                    <input type="text" name="grade" value="{{ $filters['grade'] ?? '' }}" placeholder="e.g., Grade A"
-                           class="w-full px-3.5 py-2 rounded-xl border border-line text-xs text-ink focus:ring-2 focus:ring-brand focus:border-brand">
-                </div>
                 <div>
                     <label class="block text-[10px] font-bold text-ink-muted uppercase tracking-wider mb-1">Sort By</label>
                     <select name="sort" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs text-ink focus:ring-2 focus:ring-brand focus:border-brand">
@@ -328,9 +320,6 @@
                             @endif
                             <span class="absolute top-3 left-3 bg-white/95 text-brand text-[11px] font-bold px-2.5 py-1 rounded-full shadow-xs">
                                 {{ $prod->commodity->name }}
-                            </span>
-                            <span class="absolute top-3 right-3 bg-brand text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow-xs">
-                                {{ $prod->grade ?? 'Grade A' }}
                             </span>
                             <span class="absolute bottom-3 left-3 bg-white text-ink text-xs font-bold px-3 py-1 rounded-full shadow-sm inline-flex items-center gap-1">
                                 <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>

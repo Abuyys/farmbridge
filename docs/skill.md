@@ -45,8 +45,8 @@
 |---|---|---|
 | `$currentRole` | `string` | `'guest'`, `'farmer'`, `'buyer'`, atau `'admin'` |
 | `$currentUser` | `User\|null` | Data user login (`farmerProfile`, `buyerProfile`, `hasCompleteProfile()`) |
-| `$initialTab` | `string` | Tab awal aktif (`marketplace`, `incoming_orders`, `collective`, `smart_matching`, `prices`, `my_activity`) |
-| `$filters` | `array` | `q`, `commodity`, `grade`, `sort`, `cq`, `c_commodity`, `c_status` |
+| `$initialTab` | `string` | Tab awal aktif (`marketplace`, `incoming_orders`, `collective`, `smart_matching`, `prices`, `chat`, `my_activity`) |
+| `$filters` | `array` | `q`, `commodity`, `sort`, `cq`, `c_commodity`, `c_status` *(field `grade` dihapus sesuai keputusan produk)* |
 | `$products` | `Collection` | Listing marketplace (Petani: miliknya sendiri; Admin: semua status; Buyer/Guest: hanya `active`) |
 | `$demands` | `Collection` | Daftar `BuyerDemand` (kosong saat `guest`; sudah termasuk `payment.refunds`, `collectiveBatch.items.agreement`) |
 | `$priceReferences` | `Collection` | Daftar harga acuan pasar PIHPS |
@@ -66,38 +66,45 @@
 | `$slaWarningItems`, `$newlyAutoCancelled`, `$newlyClosedDemands` | `Collection\|array` | Alert SLA H+10, notifikasi auto-cancel H+14, dan penutupan deadline + refund |
 | `$newlyHarvestedProducts` | `Collection` | Daftar `ProductListing` yang baru otomatis aktif dari Rencana Panen yang jatuh tempo (`estimated_harvest_date <= today`) |
 | `$paymentMethods` | `array<string,string>` | Peta pilihan metode pembayaran (`Payment::METHODS`: `qris`, `bank_transfer`, `virtual_account`, `ewallet`, `cod`) beserta label tampilan |
+| `$cancelledOrderAlerts` | `Collection` | Daftar pesanan marketplace (`order_items`) yang dibatalkan pembeli sebelum dikirim dan belum ditandai dibaca oleh Petani pemilik |
+| `$openBuyerDemands`, `$marketplaceMatchSuggestions` | `Collection` | Daftar permintaan kolektif terbuka milik Pembeli (untuk pemicu Smart Match di tab Match) dan rekomendasi produk Marketplace siap beli |
+| `$chatContacts`, `$chatThreads`, `$unreadChatCount`, `$activeChatPartnerId` | `Collection\|array\|int` | Data kontak, percakapan `chat_messages`, jumlah pesan belum dibaca, dan partner chat aktif |
 
 ### 2.4 Daftar Route & Field Input Resmi untuk FE (`routes/web.php`)
 
 - **Umum & Auth:**
-  - `GET /` (`farmbridge.index`) — mendukung query filter `tab`, `q`, `commodity`, `grade`, `sort`, `cq`, `c_commodity`, `c_status`
+  - `GET /` (`farmbridge.index`) — mendukung query filter `tab`, `q`, `commodity`, `sort`, `cq`, `c_commodity`, `c_status`, `chat_with`
   - `GET /login` (`login`), `POST /login` (`login.attempt`: `email`, `password`, `remember`)
   - `GET /register` (`register`), `POST /register` (`register.store`: `name`, `email`, `password`, `password_confirmation`, `role`=`farmer|buyer`)
   - `POST /logout` (`logout`)
   - `GET /profile` (`profile.edit`), `POST /profile/account` (`profile.account.update`), `POST /profile/farmer` (`profile.farmer.update`), `POST /profile/buyer` (`profile.buyer.update`)
 - **Fungsi Pembeli (`buyer` & `admin`):**
-  - `POST /buy-product` (`farmbridge.buy`): `product_id`, `quantity`, `delivery_address`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
+  - `POST /buy-product` (`farmbridge.buy`): `product_id`, `quantity`, `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
   - `POST /cart/add` (`farmbridge.cart.add`): `product_id`, `quantity`
   - `POST /cart/update` (`farmbridge.cart.update`): `product_id`, `quantity`
   - `POST /cart/remove` (`farmbridge.cart.remove`): `product_id`
-  - `POST /cart/checkout` (`farmbridge.cart.checkout`): `delivery_address`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
+  - `POST /cart/checkout` (`farmbridge.cart.checkout`): `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`), opsional `items[]`
+  - `POST /cancel-order-item` (`farmbridge.cancel-order-item`): `order_item_id`, opsional `reason` (hanya diizinkan saat status masih `packing`; ditolak jika sudah `shipped`)
   - `POST /confirm-order-receipt` (`farmbridge.confirm-order-receipt`): `order_item_id`
-  - `POST /create-demand` (`farmbridge.create-demand`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `required_quantity`, `needed_date`, `delivery_location`, `required_grade`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
+  - `POST /create-demand` (`farmbridge.create-demand`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `required_quantity`, `needed_date`, `delivery_location`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
   - `POST /pay-demand` (`farmbridge.pay-demand`): `demand_id`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
   - `POST /confirm-receipt` (`farmbridge.confirm-receipt`): `item_id`
 - **Fungsi Petani (`farmer` & `admin`):**
-  - `POST /create-listing` (`farmbridge.create-listing`, multipart): `commodity_name`, `commodity_unit`, `title`, `price_per_unit`, `initial_quantity`, `grade`, `description`, `image`, opsional `harvest_plan_id`
-  - `POST /update-listing` (`farmbridge.update-listing`, multipart): `listing_id`, `commodity_name`, `commodity_unit`, `title`, `price_per_unit`, `available_quantity`, `grade`, `description`, `status`, `image`
+  - `POST /create-listing` (`farmbridge.create-listing`, multipart): `commodity_name`, `commodity_unit`, `title`, `price_per_unit`, `initial_quantity`, `description`, `image`, opsional `harvest_plan_id`
+  - `POST /update-listing` (`farmbridge.update-listing`, multipart): `listing_id`, `commodity_name`, `commodity_unit`, `title`, `price_per_unit`, `available_quantity`, `description`, `status`, `image`
   - `POST /delete-listing` (`farmbridge.delete-listing`): `listing_id` (petani dapat menghapus produk kapan saja termasuk yang sudah pernah dipesan via SoftDelete agar riwayat order & payout tetap utuh)
   - `POST /ship-order-item` (`farmbridge.ship-order-item`): `order_item_id`
+  - `POST /dismiss-cancelled-order-alert` (`farmbridge.farmer.dismiss-cancelled-alert`): opsional `order_item_id` (menandai pemberitahuan pembatalan pesanan sudah dibaca petani)
   - `POST /contribute-demand` (`farmbridge.contribute`): `demand_id`, `contributed_quantity`, opsional `harvest_plan_id`, `match_recommendation_id`
   - `POST /ship-contribution` (`farmbridge.ship-contribution`): `item_id`
   - `POST /cancel-contribution` (`farmbridge.cancel-contribution`): `item_id`
-  - `POST /harvest-plans` (`farmbridge.harvest-plans.store`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `estimated_quantity`, `estimated_harvest_date`, opsional `target_price`, `grade`, `notes` (jika `estimated_harvest_date <= hari ini`, otomatis masuk ke `product_listings` aktif)
-  - `POST /harvest-plans/update` (`farmbridge.harvest-plans.update`): `harvest_plan_id`, `commodity_name` (atau `commodity_id`), `commodity_unit`, `estimated_quantity`, `available_quantity`, `estimated_harvest_date`, opsional `target_price`, `grade`, `notes`, `status`
+  - `POST /harvest-plans` (`farmbridge.harvest-plans.store`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `estimated_quantity`, `estimated_harvest_date`, opsional `target_price`, `notes` (jika `estimated_harvest_date <= hari ini`, otomatis masuk ke `product_listings` aktif)
+  - `POST /harvest-plans/update` (`farmbridge.harvest-plans.update`): `harvest_plan_id`, `commodity_name` (atau `commodity_id`), `commodity_unit`, `estimated_quantity`, `available_quantity`, `estimated_harvest_date`, opsional `target_price`, `notes`, `status`
   - `POST /harvest-plans/delete` (`farmbridge.harvest-plans.delete`): `harvest_plan_id`
-- **Smart Matching & Simulasi (`auth`):**
+- **Smart Matching, Chat & Simulasi (`auth`):**
   - `POST /generate-matches` (`farmbridge.generate-matches`): `demand_id`
+  - `POST /chat/send` (`farmbridge.chat.send`): `receiver_id`, `message`, opsional `product_listing_id`, `buyer_demand_id` (mendukung redirect form & JSON AJAX)
+  - `GET /chat/messages` (`farmbridge.chat.messages`): query `partner_id` (JSON daftar pesan + otomatis set `read_at`)
   - `POST /simulate-sla` (`farmbridge.simulate-sla`): `item_id`, `days`
   - `POST /simulate-deadline` (`farmbridge.simulate-deadline`): `demand_id`
   - `POST /simulate-harvest-due` (`farmbridge.simulate-harvest-due`): `harvest_plan_id` (mensimulasikan waktu panen tiba agar rencana panen langsung otomatis dipublikasikan ke produk Marketplace)

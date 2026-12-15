@@ -107,6 +107,25 @@
         </div>
     @endif
 
+    @if(isset($cancelledOrderAlerts) && count($cancelledOrderAlerts) > 0)
+        <div x-data="{ show: false }"
+             x-init="setTimeout(() => show = true, 60); setTimeout(() => show = false, 6000)"
+             x-show="show"
+             x-cloak
+             x-transition:enter="transition ease-out duration-300"
+             x-transition:enter-start="opacity-0 -translate-y-6 scale-95"
+             x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+             x-transition:leave="transition ease-in duration-200"
+             x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+             x-transition:leave-end="opacity-0 -translate-y-6 scale-95"
+             class="pointer-events-auto bg-white/95 backdrop-blur-md border border-amber-200 rounded-2xl px-4 py-3 shadow-[0_16px_40px_-10px_rgba(180,83,9,0.20)] flex items-center justify-between gap-3">
+            <span class="text-xs font-semibold text-amber-900">
+                <strong>Order Cancelled:</strong> {{ count($cancelledOrderAlerts) }} order(s) cancelled by buyer before shipment.
+            </span>
+            <button type="button" @click="show = false" class="text-amber-500 hover:text-amber-800 font-bold text-lg leading-none px-1 cursor-pointer shrink-0">&times;</button>
+        </div>
+    @endif
+
     <!-- Client-side Dynamic Toasts (Cart & UI Actions) -->
     <div x-data="{
             toasts: [],

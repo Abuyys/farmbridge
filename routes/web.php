@@ -43,6 +43,7 @@ Route::middleware(['auth', 'role:farmer,admin'])->group(function () {
     Route::post('/update-listing', [FarmBridgeController::class, 'updateListing'])->name('farmbridge.update-listing');
     Route::post('/delete-listing', [FarmBridgeController::class, 'deleteListing'])->name('farmbridge.delete-listing');
     Route::post('/ship-order-item', [FarmBridgeController::class, 'shipOrderItem'])->name('farmbridge.ship-order-item');
+    Route::post('/dismiss-cancelled-order-alert', [FarmBridgeController::class, 'dismissCancelledOrderAlert'])->name('farmbridge.farmer.dismiss-cancelled-alert');
 
     Route::post('/contribute-demand', [FarmBridgeController::class, 'contributeDemand'])->name('farmbridge.contribute');
     Route::post('/ship-contribution', [FarmBridgeController::class, 'shipContribution'])->name('farmbridge.ship-contribution');
@@ -61,15 +62,18 @@ Route::middleware(['auth', 'role:buyer,admin'])->group(function () {
     Route::post('/cart/update', [FarmBridgeController::class, 'updateCart'])->name('farmbridge.cart.update');
     Route::post('/cart/remove', [FarmBridgeController::class, 'removeFromCart'])->name('farmbridge.cart.remove');
     Route::post('/cart/checkout', [FarmBridgeController::class, 'checkoutCart'])->name('farmbridge.cart.checkout');
+    Route::post('/cancel-order-item', [FarmBridgeController::class, 'cancelOrderItem'])->name('farmbridge.cancel-order-item');
     Route::post('/confirm-order-receipt', [FarmBridgeController::class, 'confirmOrderReceipt'])->name('farmbridge.confirm-order-receipt');
     Route::post('/create-demand', [FarmBridgeController::class, 'createDemand'])->name('farmbridge.create-demand');
     Route::post('/pay-demand', [FarmBridgeController::class, 'payDemand'])->name('farmbridge.pay-demand');
     Route::post('/confirm-receipt', [FarmBridgeController::class, 'confirmReceipt'])->name('farmbridge.confirm-receipt');
 });
 
-// Smart Matching (dapat dipicu Pembeli, Petani, atau Admin yang login)
+// Smart Matching & Chat Antar Petani - Pembeli (pengguna yang login)
 Route::middleware('auth')->group(function () {
     Route::post('/generate-matches', [FarmBridgeController::class, 'generateMatches'])->name('farmbridge.generate-matches');
+    Route::post('/chat/send', [FarmBridgeController::class, 'sendChatMessage'])->name('farmbridge.chat.send');
+    Route::get('/chat/messages', [FarmBridgeController::class, 'fetchChatMessages'])->name('farmbridge.chat.messages');
 });
 
 // Fitur Khusus Admin (role:admin)

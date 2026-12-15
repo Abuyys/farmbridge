@@ -25,6 +25,7 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\MatchRecommendation;
 use App\Models\MatchItem;
+use App\Models\ChatMessage;
 
 class FarmBridgeController extends Controller
 {
@@ -93,13 +94,12 @@ class FarmBridgeController extends Controller
         $filters = [
             'q' => trim((string) $request->query('q', '')),
             'commodity' => $request->query('commodity', ''),
-            'grade' => trim((string) $request->query('grade', '')),
             'sort' => $request->query('sort', 'latest'),
             'cq' => trim((string) $request->query('cq', '')),
             'c_commodity' => $request->query('c_commodity', ''),
             'c_status' => $request->query('c_status', ''),
         ];
-        $allowedTabs = ['marketplace', 'incoming_orders', 'collective', 'smart_matching', 'prices', 'my_activity'];
+        $allowedTabs = ['marketplace', 'incoming_orders', 'collective', 'smart_matching', 'prices', 'chat', 'my_activity'];
         $requestedTab = (string) $request->query('tab', '');
         $initialTab = session('active_tab', in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'marketplace');
 
@@ -119,7 +119,6 @@ class FarmBridgeController extends Controller
             $productsQuery->where(function ($sub) use ($term) {
                 $sub->where('title', 'like', $term)
                     ->orWhere('description', 'like', $term)
-                    ->orWhere('grade', 'like', $term)
                     ->orWhereHas('commodity', fn ($cq) => $cq->where('name', 'like', $term))
                     ->orWhereHas('farmer', fn ($fq) => $fq->where('name', 'like', $term))
                     ->orWhereHas('farmer.farmerProfile', fn ($fp) => $fp->where('city', 'like', $term));
@@ -127,9 +126,6 @@ class FarmBridgeController extends Controller
         }
         if ($filters['commodity'] !== '' && is_numeric($filters['commodity'])) {
             $productsQuery->where('commodity_id', (int) $filters['commodity']);
-        }
-        if ($filters['grade'] !== '') {
-            $productsQuery->where('grade', 'like', '%' . $filters['grade'] . '%');
         }
 
         match ($filters['sort']) {
@@ -156,7 +152,6 @@ class FarmBridgeController extends Controller
                 $cterm = '%' . $filters['cq'] . '%';
                 $demandsQuery->where(function ($sub) use ($cterm) {
                     $sub->where('delivery_location', 'like', $cterm)
-                        ->orWhere('required_grade', 'like', $cterm)
                         ->orWhereHas('commodity', fn ($cq) => $cq->where('name', 'like', $cterm))
                         ->orWhereHas('buyer', fn ($bq) => $bq->where('name', 'like', $cterm));
                 });
@@ -261,15 +256,22 @@ class FarmBridgeController extends Controller
         // 6. Data Riwayat & Monitoring sesuai role user yang login
         $myOrders = collect();
         $myDemands = collect();
+        $openBuyerDemands = collect();
+        $marketplaceMatchSuggestions = collect();
         $myPayments = collect();
         $myRefunds = collect();
         $myHarvestPlans = collect();
         $myAgreements = collect();
         $smartMatches = collect();
         $incomingOrders = collect();
+        $cancelledOrderAlerts = collect();
         $myContributions = collect();
         $myPayouts = collect();
         $adminStats = [];
+        $chatContacts = collect();
+        $chatThreads = [];
+        $unreadChatCount = 0;
+        $activeChatPartnerId = $request->query('chat_with') ?? session('active_chat_partner_id');
 
         if ($currentUser && in_array($currentRole, ['buyer', 'admin'], true)) {
             $myOrders = Order::with(['items.productListing.commodity', 'items.productListing.farmer', 'payment'])
@@ -288,6 +290,20 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
 
+            $openBuyerDemands = $myDemands->filter(function (BuyerDemand $d) {
+                $rem = (float) $d->required_quantity - (float) $d->fulfilled_quantity;
+                return in_array($d->status, ['open', 'partially_fulfilled'], true)
+                    && $rem > 0
+                    && !($d->deadline_at && $d->deadline_at->isPast());
+            })->values();
+
+            // Pastikan setiap permintaan kolektif terbuka yang belum punya rekomendasi langsung dicocokkan otomatis
+            foreach ($openBuyerDemands as $openDemand) {
+                if ($openDemand->matchRecommendations->isEmpty()) {
+                    $this->computeMatchesForDemand($openDemand);
+                }
+            }
+
             $myPayments = Payment::with(['buyerDemand.commodity', 'order', 'refunds'])
                 ->where(function ($q) use ($currentUser) {
                     $q->whereHas('order', fn ($oq) => $oq->where('buyer_id', $currentUser->id))
@@ -296,8 +312,11 @@ class FarmBridgeController extends Controller
                 ->latest()
                 ->get();
 
-            $myRefunds = Refund::with('payment.buyerDemand.commodity')
-                ->whereHas('payment.buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
+            $myRefunds = Refund::with(['payment.buyerDemand.commodity', 'payment.order'])
+                ->whereHas('payment', function ($pq) use ($currentUser) {
+                    $pq->whereHas('buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
+                       ->orWhereHas('order', fn ($oq) => $oq->where('buyer_id', $currentUser->id));
+                })
                 ->latest()
                 ->get();
 
@@ -314,18 +333,40 @@ class FarmBridgeController extends Controller
                 'buyerDemand.commodity',
                 'buyerDemand.buyer.buyerProfile',
                 'items.harvestPlan.farmer.farmerProfile',
+                'items.harvestPlan.productListing',
             ])
                 ->whereHas('buyerDemand', fn ($dq) => $dq->where('buyer_id', $currentUser->id))
                 ->latest('generated_at')
                 ->get();
+
+            // Rekomendasi produk Marketplace aktif yang cocok dengan kebutuhan terbuka pembeli
+            if ($openBuyerDemands->isNotEmpty()) {
+                $wantedCommodityIds = $openBuyerDemands->pluck('commodity_id')->unique()->values();
+                $marketplaceMatchSuggestions = ProductListing::with(['commodity', 'farmer.farmerProfile'])
+                    ->where('status', 'active')
+                    ->where('available_quantity', '>', 0)
+                    ->whereIn('commodity_id', $wantedCommodityIds)
+                    ->latest()
+                    ->take(9)
+                    ->get();
+            }
         }
 
         if ($currentUser && in_array($currentRole, ['farmer', 'admin'], true)) {
             $incomingOrders = OrderItem::with(['order.buyer.buyerProfile', 'productListing.commodity'])
                 ->whereHas('productListing', function ($q) use ($currentUser) {
-                    $q->where('farmer_id', $currentUser->id);
+                    $q->withTrashed()->where('farmer_id', $currentUser->id);
                 })
                 ->latest()
+                ->get();
+
+            $cancelledOrderAlerts = OrderItem::with(['order.buyer.buyerProfile', 'productListing.commodity'])
+                ->where('status', 'cancelled')
+                ->whereNull('farmer_seen_cancelled_at')
+                ->whereHas('productListing', function ($q) use ($currentUser) {
+                    $q->withTrashed()->where('farmer_id', $currentUser->id);
+                })
+                ->latest('cancelled_at')
                 ->get();
 
             $myContributions = CollectiveBatchItem::with([
@@ -376,6 +417,50 @@ class FarmBridgeController extends Controller
                 ->get();
         }
 
+        if ($currentUser) {
+            $contactRoles = match ($currentRole) {
+                'buyer' => ['farmer', 'admin'],
+                'farmer' => ['buyer', 'admin'],
+                default => ['farmer', 'buyer'],
+            };
+            $chatContacts = User::with(['farmerProfile', 'buyerProfile'])
+                ->where('id', '!=', $currentUser->id)
+                ->whereIn('role', $contactRoles)
+                ->orderBy('name')
+                ->get();
+
+            $allMyMessages = ChatMessage::with(['sender', 'receiver', 'productListing', 'buyerDemand.commodity'])
+                ->where(function ($q) use ($currentUser) {
+                    $q->where('sender_id', $currentUser->id)
+                      ->orWhere('receiver_id', $currentUser->id);
+                })
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($allMyMessages as $msg) {
+                $partnerId = $msg->sender_id === $currentUser->id ? $msg->receiver_id : $msg->sender_id;
+                if (!isset($chatThreads[$partnerId])) {
+                    $chatThreads[$partnerId] = [];
+                }
+                $chatThreads[$partnerId][] = $msg;
+                if ($msg->receiver_id === $currentUser->id && $msg->read_at === null) {
+                    $unreadChatCount++;
+                }
+            }
+
+            if (!$activeChatPartnerId && $chatContacts->isNotEmpty()) {
+                $latestMsg = $allMyMessages->last();
+                if ($latestMsg) {
+                    $activeChatPartnerId = $latestMsg->sender_id === $currentUser->id
+                        ? $latestMsg->receiver_id
+                        : $latestMsg->sender_id;
+                } else {
+                    $activeChatPartnerId = $chatContacts->first()->id;
+                }
+            }
+        }
+
         if ($currentRole === 'admin') {
             $adminStats = [
                 'total_users' => User::count(),
@@ -396,7 +481,7 @@ class FarmBridgeController extends Controller
                 'all_orders' => Order::with(['buyer.buyerProfile', 'items.productListing.commodity', 'items.productListing.farmer', 'payment'])->latest()->get(),
                 'all_demands' => BuyerDemand::with(['buyer.buyerProfile', 'commodity', 'payment.refunds', 'collectiveBatch'])->latest()->get(),
                 'all_payments' => Payment::with(['order.buyer', 'buyerDemand.buyer', 'buyerDemand.commodity', 'refunds'])->latest()->get(),
-                'all_refunds' => Refund::with(['payment.buyerDemand.buyer', 'payment.buyerDemand.commodity'])->latest()->get(),
+                'all_refunds' => Refund::with(['payment.buyerDemand.buyer', 'payment.buyerDemand.commodity', 'payment.order.buyer'])->latest()->get(),
                 'all_listings' => ProductListing::with(['farmer.farmerProfile', 'commodity'])->latest()->get(),
                 'all_users' => User::with(['farmerProfile', 'buyerProfile'])->latest()->get(),
                 'all_contributions' => CollectiveBatchItem::with(['harvestPlan.farmer', 'collectiveBatch.buyerDemand.commodity'])->latest()->take(15)->get(),
@@ -430,15 +515,22 @@ class FarmBridgeController extends Controller
             'cartTotal',
             'myOrders',
             'myDemands',
+            'openBuyerDemands',
+            'marketplaceMatchSuggestions',
             'myPayments',
             'myRefunds',
             'myHarvestPlans',
             'myAgreements',
             'smartMatches',
             'incomingOrders',
+            'cancelledOrderAlerts',
             'myContributions',
             'myPayouts',
             'adminStats',
+            'chatContacts',
+            'chatThreads',
+            'unreadChatCount',
+            'activeChatPartnerId',
             'slaWarningItems',
             'newlyAutoCancelled',
             'newlyClosedDemands',
@@ -457,14 +549,16 @@ class FarmBridgeController extends Controller
             'product_id' => 'required|exists:product_listings,id',
             'quantity' => 'required|numeric|min:1',
             'delivery_address' => 'required|string|max:500',
+            'delivery_notes' => 'nullable|string|max:500',
             'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
         ]);
 
         $buyer = Auth::user();
         $qty = (float) $request->quantity;
         $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $deliveryNotes = $request->filled('delivery_notes') ? trim((string) $request->delivery_notes) : null;
 
-        $result = DB::transaction(function () use ($request, $qty, $buyer, $paymentMethod) {
+        $result = DB::transaction(function () use ($request, $qty, $buyer, $paymentMethod, $deliveryNotes) {
             $product = ProductListing::with('commodity')
                 ->where('id', $request->product_id)
                 ->lockForUpdate()
@@ -482,6 +576,7 @@ class FarmBridgeController extends Controller
                 'subtotal' => $subtotal,
                 'total_amount' => $subtotal,
                 'delivery_address' => $request->delivery_address,
+                'delivery_notes' => $deliveryNotes,
                 'status' => 'packing',
             ]);
 
@@ -626,6 +721,7 @@ class FarmBridgeController extends Controller
 
         $request->validate([
             'delivery_address' => 'required|string|max:500',
+            'delivery_notes' => 'nullable|string|max:500',
             'payment_method' => 'nullable|in:' . implode(',', array_keys(Payment::METHODS)),
             'items' => 'nullable|array',
             'items.*.product_id' => 'required_with:items|integer|min:1',
@@ -654,8 +750,9 @@ class FarmBridgeController extends Controller
 
         $buyer = Auth::user();
         $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $deliveryNotes = $request->filled('delivery_notes') ? trim((string) $request->delivery_notes) : null;
 
-        $result = DB::transaction(function () use ($cart, $request, $buyer, $paymentMethod) {
+        $result = DB::transaction(function () use ($cart, $request, $buyer, $paymentMethod, $deliveryNotes) {
             $lockedItems = [];
             $grandTotal = 0.0;
 
@@ -694,6 +791,7 @@ class FarmBridgeController extends Controller
                 'subtotal' => $grandTotal,
                 'total_amount' => $grandTotal,
                 'delivery_address' => $request->delivery_address,
+                'delivery_notes' => $deliveryNotes,
                 'status' => 'packing',
             ]);
 
@@ -797,6 +895,128 @@ class FarmBridgeController extends Controller
     }
 
     /**
+     * Pembeli membatalkan pesanan Direct Marketplace selama barang belum dikirim (status masih 'packing')
+     * Stok produk dikembalikan, refund dicatat bila sudah dibayar, dan pemberitahuan langsung muncul di petani.
+     */
+    public function cancelOrderItem(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'my_activity'));
+
+        $request->validate([
+            'order_item_id' => 'required|exists:order_items,id',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        $user = Auth::user();
+
+        $result = DB::transaction(function () use ($request, $user) {
+            $orderItem = OrderItem::with([
+                'order.payment.refunds',
+                'productListing' => fn ($q) => $q->withTrashed(),
+            ])
+                ->where('id', $request->order_item_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($orderItem->order->buyer_id !== $user->id && !$user->isAdmin()) {
+                return ['ok' => false, 'message' => 'Anda hanya dapat membatalkan pesanan milik Anda sendiri.'];
+            }
+
+            if ($orderItem->status !== 'packing') {
+                return ['ok' => false, 'message' => 'Pesanan tidak dapat dibatalkan karena barang sudah dikirim atau sudah diproses lebih lanjut.'];
+            }
+
+            $reason = trim((string) $request->input('reason', '')) ?: 'Dibatalkan oleh pembeli sebelum pengiriman.';
+            $orderItem->status = 'cancelled';
+            $orderItem->cancelled_at = now();
+            $orderItem->cancellation_reason = $reason;
+            $orderItem->farmer_seen_cancelled_at = null;
+            $orderItem->save();
+
+            // Kembalikan stok produk dan stok Rencana Panen bila masih aktif
+            $product = $orderItem->productListing;
+            if ($product) {
+                $qty = (float) $orderItem->quantity;
+                if (!$product->trashed()) {
+                    $product->available_quantity = (float) $product->available_quantity + $qty;
+                    if ($product->status === 'sold_out' && $product->available_quantity > 0) {
+                        $product->status = 'active';
+                    }
+                    $product->save();
+                }
+
+                if ($product->harvest_plan_id) {
+                    $linkedPlan = HarvestPlan::where('id', $product->harvest_plan_id)->lockForUpdate()->first();
+                    if ($linkedPlan) {
+                        $linkedPlan->available_quantity = (float) $linkedPlan->available_quantity + $qty;
+                        $linkedPlan->save();
+                    }
+                }
+            }
+
+            // Sinkronkan status Order induk
+            $order = $orderItem->order;
+            $remainingStatuses = $order->items()->pluck('status');
+            if ($remainingStatuses->every(fn ($st) => $st === 'cancelled')) {
+                $order->status = 'cancelled';
+            } elseif ($remainingStatuses->contains('packing')) {
+                $order->status = 'packing';
+            } elseif ($remainingStatuses->contains('shipped')) {
+                $order->status = 'shipped';
+            } elseif ($remainingStatuses->contains('completed')) {
+                $order->status = 'completed';
+            }
+            $order->save();
+
+            // Catat refund otomatis apabila order sudah dibayar
+            $payment = $order->payment;
+            if ($payment && in_array($payment->status, ['paid', 'partially_refunded'], true)) {
+                $productTitle = $product?->title ?? 'Produk Marketplace';
+                Refund::create([
+                    'payment_id' => $payment->id,
+                    'refund_reference' => 'RFD-ORD-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+                    'amount' => (float) $orderItem->subtotal,
+                    'reason' => "Pembatalan pesanan {$order->order_code} ({$productTitle}): {$reason}",
+                    'status' => 'completed',
+                    'refunded_at' => now(),
+                ]);
+
+                $payment->status = $order->status === 'cancelled' ? 'refunded' : 'partially_refunded';
+                $payment->save();
+            }
+
+            return ['ok' => true, 'item' => $orderItem];
+        });
+
+        if (!$result['ok']) {
+            return redirect()->back()->with('error', $result['message']);
+        }
+
+        return redirect()->back()->with('success', 'Pesanan berhasil dibatalkan! Stok dikembalikan dan pemberitahuan langsung dikirim ke petani.');
+    }
+
+    /**
+     * Petani menandai pemberitahuan pembatalan pesanan sudah dibaca
+     */
+    public function dismissCancelledOrderAlert(Request $request)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'incoming_orders'));
+
+        $farmer = Auth::user();
+        $query = OrderItem::where('status', 'cancelled')
+            ->whereNull('farmer_seen_cancelled_at')
+            ->whereHas('productListing', fn ($q) => $q->withTrashed()->where('farmer_id', $farmer->id));
+
+        if ($request->filled('order_item_id')) {
+            $query->where('id', $request->order_item_id);
+        }
+
+        $query->update(['farmer_seen_cancelled_at' => now()]);
+
+        return redirect()->back()->with('success', 'Pemberitahuan pembatalan pesanan telah ditandai dibaca.');
+    }
+
+    /**
      * Pembeli mengonfirmasi pesanan Direct Marketplace SUDAH DITERIMA -> Selesai & Dana Cair ke Petani
      */
     public function confirmOrderReceipt(Request $request)
@@ -822,7 +1042,7 @@ class FarmBridgeController extends Controller
             $orderItem->status = 'completed';
             $orderItem->save();
 
-            $allCompleted = $orderItem->order->items()->where('status', '!=', 'completed')->count() === 0;
+            $allCompleted = $orderItem->order->items()->whereNotIn('status', ['completed', 'cancelled'])->count() === 0;
             if ($allCompleted) {
                 $orderItem->order->status = 'completed';
                 $orderItem->order->save();
@@ -1236,7 +1456,7 @@ class FarmBridgeController extends Controller
             'price_per_unit' => $request->price_per_unit,
             'initial_quantity' => $request->initial_quantity,
             'available_quantity' => $request->initial_quantity,
-            'grade' => $request->grade ?? 'Grade A',
+            'grade' => $request->filled('grade') ? $request->grade : null,
             'harvest_date' => now()->toDateString(),
             'image_path' => $imagePath,
             'status' => $request->input('status', 'active'),
@@ -1296,7 +1516,7 @@ class FarmBridgeController extends Controller
             'price_per_unit' => $request->price_per_unit,
             'initial_quantity' => max($listing->initial_quantity, (float) $request->available_quantity),
             'available_quantity' => $request->available_quantity,
-            'grade' => $request->grade ?? 'Grade A',
+            'grade' => $request->filled('grade') ? $request->grade : null,
             'image_path' => $imagePath,
             'status' => $status,
         ]);
@@ -1443,7 +1663,7 @@ class FarmBridgeController extends Controller
                 'required_quantity' => $request->required_quantity,
                 'fulfilled_quantity' => 0,
                 'buyer_price' => $systemUnitPrice,
-                'required_grade' => $request->required_grade ?? 'Grade A',
+                'required_grade' => $request->filled('required_grade') ? $request->required_grade : null,
                 'needed_date' => $request->needed_date,
                 'deadline_at' => now()->addDays(5),
                 'delivery_location' => $request->delivery_location,
@@ -1545,19 +1765,18 @@ class FarmBridgeController extends Controller
                 $unitPrice = $latestRef ? (float) $latestRef->price : 15000.0;
             }
 
-            $gradePart = $lockedPlan->grade ? " ({$lockedPlan->grade})" : '';
             $commodityName = $lockedPlan->commodity->name ?? 'Komoditas';
 
             $listing = ProductListing::create([
                 'farmer_id' => $lockedPlan->farmer_id,
                 'commodity_id' => $lockedPlan->commodity_id,
                 'harvest_plan_id' => $lockedPlan->id,
-                'title' => "Hasil Panen {$commodityName}{$gradePart}",
+                'title' => "Hasil Panen {$commodityName}",
                 'description' => $lockedPlan->notes ?: ('Otomatis masuk Marketplace sesuai jadwal panen ' . optional($lockedPlan->estimated_harvest_date)->format('d M Y') . '.'),
                 'price_per_unit' => $unitPrice,
                 'initial_quantity' => $lockedPlan->available_quantity,
                 'available_quantity' => $lockedPlan->available_quantity,
-                'grade' => $lockedPlan->grade ?? 'Grade A',
+                'grade' => null,
                 'harvest_date' => $lockedPlan->estimated_harvest_date ?? now()->toDateString(),
                 'status' => 'active',
             ]);
@@ -1635,7 +1854,7 @@ class FarmBridgeController extends Controller
             'available_quantity' => $request->estimated_quantity,
             'target_price' => $request->input('target_price'),
             'estimated_harvest_date' => $request->estimated_harvest_date,
-            'grade' => $request->grade ?? 'Grade A',
+            'grade' => $request->filled('grade') ? $request->grade : null,
             'notes' => $request->notes,
             'status' => 'published',
         ]);
@@ -1645,7 +1864,9 @@ class FarmBridgeController extends Controller
 
         BuyerDemand::where('commodity_id', $commodity->id)
             ->whereIn('status', ['open', 'partially_fulfilled'])
-            ->where('deadline_at', '>', now())
+            ->where(function ($q) {
+                $q->whereNull('deadline_at')->orWhere('deadline_at', '>', now());
+            })
             ->each(fn (BuyerDemand $d) => $this->computeMatchesForDemand($d));
 
         if ($autoListing) {
@@ -1695,7 +1916,7 @@ class FarmBridgeController extends Controller
             'available_quantity' => $request->available_quantity,
             'target_price' => $request->filled('target_price') ? $request->target_price : $plan->target_price,
             'estimated_harvest_date' => $request->estimated_harvest_date,
-            'grade' => $request->grade ?? 'Grade A',
+            'grade' => $request->filled('grade') ? $request->grade : null,
             'notes' => $request->notes,
             'status' => $request->status,
         ]);
@@ -1717,7 +1938,9 @@ class FarmBridgeController extends Controller
 
         BuyerDemand::where('commodity_id', $commodity->id)
             ->whereIn('status', ['open', 'partially_fulfilled'])
-            ->where('deadline_at', '>', now())
+            ->where(function ($q) {
+                $q->whereNull('deadline_at')->orWhere('deadline_at', '>', now());
+            })
             ->each(fn (BuyerDemand $d) => $this->computeMatchesForDemand($d));
 
         return redirect()->back()->with('success', "Rencana panen \"{$commodity->name}\" berhasil diperbarui!");
@@ -1779,6 +2002,7 @@ class FarmBridgeController extends Controller
 
     /**
      * Algoritma Smart Matching: mencocokkan BuyerDemand terbuka dengan HarvestPlan petani
+     * Termasuk rencana yang sudah dipanen ('harvested') bila masih memiliki sisa stok tersedia.
      */
     private function computeMatchesForDemand(BuyerDemand $demand): ?MatchRecommendation
     {
@@ -1791,10 +2015,34 @@ class FarmBridgeController extends Controller
             return null;
         }
 
-        $plans = HarvestPlan::where('commodity_id', $demand->commodity_id)
+        $demand->loadMissing('commodity');
+
+        $plans = HarvestPlan::with('commodity')
+            ->where('commodity_id', $demand->commodity_id)
             ->where('available_quantity', '>', 0)
-            ->whereIn('status', ['published', 'partially_allocated'])
+            ->whereIn('status', ['published', 'partially_allocated', 'harvested'])
             ->get();
+
+        // Fallback pencocokan berdasarkan kata kunci nama komoditas jika belum ada kecocokan ID persis
+        if ($plans->isEmpty() && $demand->commodity) {
+            $keywords = collect(preg_split('/\s+/', Str::lower(trim($demand->commodity->name))))
+                ->filter(fn ($w) => strlen($w) >= 3)
+                ->values();
+
+            if ($keywords->isNotEmpty()) {
+                $plans = HarvestPlan::with('commodity')
+                    ->where('available_quantity', '>', 0)
+                    ->whereIn('status', ['published', 'partially_allocated', 'harvested'])
+                    ->whereHas('commodity', function ($cq) use ($keywords) {
+                        $cq->where(function ($sub) use ($keywords) {
+                            foreach ($keywords as $word) {
+                                $sub->orWhereRaw('LOWER(name) LIKE ?', ['%' . $word . '%']);
+                            }
+                        });
+                    })
+                    ->get();
+            }
+        }
 
         // Hapus rekomendasi lama yang masih berstatus 'generated' agar selalu segar
         MatchRecommendation::where('buyer_demand_id', $demand->id)
@@ -1806,27 +2054,20 @@ class FarmBridgeController extends Controller
         }
 
         $scoredPlans = $plans->map(function (HarvestPlan $plan) use ($demand, $remainingNeeded) {
-            $score = 50.0; // Cocok komoditas
+            // Komoditas persis = 55 poin, mirip nama komoditas = 45 poin
+            $score = ($plan->commodity_id === $demand->commodity_id) ? 55.0 : 45.0;
 
             if ($plan->estimated_harvest_date && $demand->needed_date) {
                 $harvestDate = \Carbon\Carbon::parse($plan->estimated_harvest_date);
                 $neededDate = \Carbon\Carbon::parse($demand->needed_date);
                 if ($harvestDate->lessThanOrEqualTo($neededDate)) {
-                    $score += 25.0;
+                    $score += 30.0;
                 } elseif ($harvestDate->diffInDays($neededDate) <= 7) {
-                    $score += 12.0;
+                    $score += 15.0;
                 }
             }
 
-            $planGrade = Str::lower(trim((string) $plan->grade));
-            $reqGrade = Str::lower(trim((string) $demand->required_grade));
-            if ($reqGrade === '' || ($planGrade !== '' && (str_contains($planGrade, $reqGrade) || str_contains($reqGrade, $planGrade)))) {
-                $score += 15.0;
-            } else {
-                $score += 5.0;
-            }
-
-            $qtyBonus = min(10.0, round(((float) $plan->available_quantity / max(1.0, $remainingNeeded)) * 10.0, 2));
+            $qtyBonus = min(15.0, round(((float) $plan->available_quantity / max(1.0, $remainingNeeded)) * 15.0, 2));
             $score = min(100.0, round($score + $qtyBonus, 2));
 
             return ['plan' => $plan, 'score' => $score];
@@ -2231,5 +2472,103 @@ class FarmBridgeController extends Controller
         $targetUser->save();
 
         return redirect()->back()->with('success', "Password akun \"{$targetUser->name}\" ({$targetUser->email}) berhasil direset oleh Admin!");
+    }
+
+    /**
+     * Kirim pesan chat antar Petani dan Pembeli (serta Admin)
+     */
+    public function sendChatMessage(Request $request)
+    {
+        $request->validate([
+            'receiver_id' => 'required|exists:users,id',
+            'message' => 'required|string|max:1000',
+            'product_listing_id' => 'nullable|exists:product_listings,id',
+            'buyer_demand_id' => 'nullable|exists:buyer_demands,id',
+        ]);
+
+        $sender = Auth::user();
+        $receiverId = (int) $request->receiver_id;
+
+        if ($receiverId === $sender->id) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Tidak dapat mengirim pesan ke akun sendiri.'], 422);
+            }
+            return redirect()->back()->with('error', 'Tidak dapat mengirim pesan ke akun sendiri.');
+        }
+
+        $chat = ChatMessage::create([
+            'sender_id' => $sender->id,
+            'receiver_id' => $receiverId,
+            'product_listing_id' => $request->input('product_listing_id'),
+            'buyer_demand_id' => $request->input('buyer_demand_id'),
+            'message' => trim((string) $request->message),
+        ]);
+
+        $chat->load(['sender', 'receiver', 'productListing', 'buyerDemand.commodity']);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => [
+                    'id' => $chat->id,
+                    'sender_id' => $chat->sender_id,
+                    'receiver_id' => $chat->receiver_id,
+                    'sender_name' => $chat->sender?->name ?? 'User',
+                    'message' => $chat->message,
+                    'created_label' => $chat->created_at?->format('H:i') ?? '',
+                    'date_label' => $chat->created_at?->format('d M Y') ?? '',
+                ],
+            ], 201);
+        }
+
+        session()->flash('active_tab', $request->input('_tab', 'chat'));
+        session()->flash('active_chat_partner_id', $receiverId);
+
+        return redirect()->back()->with('success', 'Pesan berhasil dikirim.');
+    }
+
+    /**
+     * Ambil riwayat pesan chat antara user login dan partner tertentu (+ tandai sudah dibaca)
+     */
+    public function fetchChatMessages(Request $request)
+    {
+        $request->validate([
+            'partner_id' => 'required|exists:users,id',
+        ]);
+
+        $user = Auth::user();
+        $partnerId = (int) $request->query('partner_id');
+
+        ChatMessage::where('sender_id', $partnerId)
+            ->where('receiver_id', $user->id)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+
+        $messages = ChatMessage::with(['sender'])
+            ->where(function ($q) use ($user, $partnerId) {
+                $q->where(function ($s) use ($user, $partnerId) {
+                    $s->where('sender_id', $user->id)->where('receiver_id', $partnerId);
+                })->orWhere(function ($r) use ($user, $partnerId) {
+                    $r->where('sender_id', $partnerId)->where('receiver_id', $user->id);
+                });
+            })
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ChatMessage $m) => [
+                'id' => $m->id,
+                'sender_id' => $m->sender_id,
+                'receiver_id' => $m->receiver_id,
+                'sender_name' => $m->sender?->name ?? 'User',
+                'message' => $m->message,
+                'created_label' => $m->created_at?->format('H:i') ?? '',
+                'date_label' => $m->created_at?->format('d M Y') ?? '',
+            ])
+            ->values();
+
+        return response()->json([
+            'ok' => true,
+            'messages' => $messages,
+        ]);
     }
 }

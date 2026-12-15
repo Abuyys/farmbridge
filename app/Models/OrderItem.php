@@ -18,6 +18,9 @@ class OrderItem extends Model
         'status',
         'packed_at',
         'shipped_at',
+        'cancelled_at',
+        'cancellation_reason',
+        'farmer_seen_cancelled_at',
     ];
 
     protected $casts = [
@@ -26,6 +29,8 @@ class OrderItem extends Model
         'subtotal' => 'decimal:2',
         'packed_at' => 'datetime',
         'shipped_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+        'farmer_seen_cancelled_at' => 'datetime',
     ];
 
     public function order()

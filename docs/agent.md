@@ -90,30 +90,33 @@ Semua akun demo memakai password: `password`
    - **Penutupan Deadline & Refund Otomatis (`closeExpiredDemandsAndProcessRefunds()`):**
      - Saat `deadline_at <= now()`, demand yang belum terpenuhi 100% ditutup sebagai `expired` dan sistem secara idempoten menghitung `Refund` (`kuantitas tidak terpenuhi × buyer_price`) ke tabel `refunds`, serta memperbarui status `Payment` (`partially_refunded` atau `refunded`).
 
-5. **Rencana Panen & Penjualan Otomatis & Smart Matching:**
-   - Petani dapat membuat/mengedit/menghapus `HarvestPlan` secara mandiri (`/harvest-plans*`, mendukung opsional `target_price`).
+5. **Rencana Panen, Penjualan Otomatis, & Smart Matching:**
+   - Petani dapat membuat/mengedit/menghapus `HarvestPlan` secara mandiri (`/harvest-plans*`, mendukung opsional `target_price`, tanpa field `grade`).
    - Saat waktu panen tiba (`estimated_harvest_date <= hari ini` atau lewat simulasi `POST /simulate-harvest-due`), rencana panen otomatis dipublikasikan ke `product_listings` aktif (`harvest_plan_id`) dengan status rencana berubah ke `harvested`, dan stoknya tersinkron dua arah dengan penjualan Marketplace (`buyProduct`, `checkoutCart`, `updateListing`).
-   - `computeMatchesForDemand()` memberi skor `0–100` (komoditas, kesesuaian tanggal panen vs `needed_date`, grade, cakupan kuantitas) dan menyimpan `MatchRecommendation` + `MatchItem`.
+   - `computeMatchesForDemand()` mencocokkan permintaan terbuka dengan rencana panen (`published`, `partially_allocated`, `harvested` ber-stok `> 0`) menggunakan kecocokan ID komoditas / fallback kata kunci komoditas, memberi skor `0–100` (komoditas, kesesuaian tanggal panen vs `needed_date`, cakupan kuantitas; tanpa `grade`). Tab Match Pembeli menyediakan tombol `Find Farmers` langsung untuk setiap permintaan terbuka serta saran produk Marketplace siap beli dan tombol `Chat Farmer`.
 
-6. **Penghapusan Produk & Metode Pembayaran:**
-   - Petani dapat menghapus produk jualannya kapan saja (`POST /delete-listing`): produk yang sudah pernah dipesan akan di-SoftDelete (`ProductListing` + `withTrashed()` di `OrderItem`) beserta hapus foto & bersihkan keranjang agar hilang dari katalog Marketplace tanpa merusak riwayat transaksi/payout, sedangkan yang belum pernah dipesan dihapus permanen (`forceDelete`).
-   - Semua transaksi pembayaran Marketplace & Collective Order (`buyProduct`, `checkoutCart`, `createDemand`, `payDemand`) mendukung pemilihan `payment_method`: `qris`, `bank_transfer` (default), `virtual_account`, `ewallet`, dan `cod` (`Payment::METHODS`).
+6. **Pembatalan Pesanan, Catatan Pengiriman, Penghapusan Produk, Chat, & Metode Pembayaran:**
+   - **Batal Pesanan Pembeli:** Pembeli dapat membatalkan `OrderItem` selama masih berstatus `packing` (`POST /cancel-order-item`); pembatalan **ditolak** bila barang sudah dikirim (`shipped`) atau `completed`. Pembatalan memulihkan stok produk/rencana panen, mencatat `Refund` otomatis, dan langsung memunculkan pemberitahuan di dashboard Petani (`$cancelledOrderAlerts`, dapat ditandai dibaca via `POST /dismiss-cancelled-order-alert`).
+   - **Catatan Pengiriman Opsional:** Pembeli dapat mengisi catatan pengiriman (`delivery_notes`, opsional) untuk patokan rumah/pagar saat beli langsung (`buyProduct`) maupun checkout keranjang (`checkoutCart`), dan tampil di riwayat Pembeli maupun pesanan masuk Petani.
+   - **Penghapusan Produk & Grade:** Petani dapat menghapus produk jualannya kapan saja (`POST /delete-listing` + `SoftDeletes` + `withTrashed()` di `OrderItem`). Field & filter `grade` sudah dihapus dari seluruh form/katalog/filter UI.
+   - **Chat Petani ↔ Pembeli:** Menggunakan tabel & model `ChatMessage` (`POST /chat/send`, `GET /chat/messages`, tab `Chat` & tombol shortcut `Chat Seller` / `Chat Farmer` / `Chat Buyer`).
+   - **Metode Pembayaran:** Mendukung `qris`, `bank_transfer` (default), `virtual_account`, `ewallet`, dan `cod` (`Payment::METHODS`).
 
 7. **Notifikasi UI:**
-   - Semua toast/alert flash notifikasi (sukses, error, validasi, auto-cancel, penutupan deadline) harus **otomatis tertutup setelah beberapa detik** (4–5 detik menggunakan Alpine `x-init="setTimeout(...)"` atau `data-auto-dismiss` JS).
+   - Semua toast/alert flash notifikasi (sukses, error, validasi, auto-cancel, penutupan deadline, pembatalan pesanan) tertutup otomatis setelah beberapa detik (`partials/toast.blade.php`).
 
 ---
 
 ## 6. Status Progres & Tugas Berikutnya
 
-### Sudah Selesai & Teruji (31 tests, 380 assertions)
+### Sudah Selesai & Teruji (35 tests, 425 assertions)
 - Autentikasi real Laravel + `EnsureRole` middleware + halaman `/profile`.
-- Direct Marketplace: isolasi produk per petani, CRUD dengan komoditas ketik bebas, **hapus produk kapan saja (termasuk yang pernah dipesan via SoftDelete)**, upload/ganti/hapus foto produk (`image_path` di `public/uploads/products`), pencarian & filter + urut harga, **keranjang belanja Pembeli** (session cart + checkout multi-produk), tab Pesanan Pembelian (`packing → shipped → completed`), **metode pembayaran multi-kanal (`qris`, `bank_transfer`, `virtual_account`, `ewallet`, `cod`)**, dan payout otomatis.
-- Collective Order: komoditas ketik bebas + **harga otomatis sistem (Referensi Harga Pasar + Ongkos Kirim)**, langsung `packing`, SLA H+10 ter-scope per pemilik & auto-cancel H+14, pembatalan manual, pembayaran escrow multi-metode (`payments`), penutupan deadline & refund otomatis (`refunds`), pencarian/filter, dan tampilan `agreements`.
-- Rencana Panen (`harvest_plans`) CRUD, **koneksi langsung ke `product_listings` saat tanggal panen tiba + sinkronisasi stok penjualan + simulasi panen jatuh tempo**, serta Smart Matching (`match_recommendations`, `match_items`).
-- Panel & Hak Akses Admin: statistik ringkas, CRUD komoditas, input referensi harga PIHPS, aktif/nonaktifkan barang di halaman Marketplace, **reset password user**, monitoring lengkap seluruh Order & Listing, Permintaan Kolektif, Pembayaran & Refund, dan Pengguna Platform, serta akses penuh ke seluruh fungsi Petani & Pembeli.
+- Direct Marketplace: isolasi produk per petani, CRUD tanpa `grade` dengan komoditas ketik bebas, hapus produk kapan saja (`SoftDeletes`), upload/ganti/hapus foto produk, pencarian & filter + urut harga, keranjang belanja Pembeli (localStorage + session checkout multi-produk) dengan **catatan pengiriman opsional (`delivery_notes`)**, **batal pesanan sebelum dikirim + notifikasi langsung di Petani**, tab Pesanan Pembelian (`packing → shipped → completed → cancelled`), metode pembayaran multi-kanal (`Payment::METHODS`), dan payout otomatis.
+- Collective Order: komoditas ketik bebas tanpa `grade` + harga otomatis sistem (Referensi Harga Pasar + Ongkos Kirim), langsung `packing`, SLA H+10 ter-scope per pemilik & auto-cancel H+14, pembatalan manual, pembayaran escrow multi-metode (`payments`), penutupan deadline & refund otomatis (`refunds`), pencarian/filter, dan `agreements`.
+- Rencana Panen (`harvest_plans`) CRUD, koneksi langsung ke `product_listings` saat tanggal panen tiba + sinkronisasi stok + simulasi panen jatuh tempo, serta **Smart Matching** (termasuk stok `harvested`, fallback kata kunci komoditas, tombol langsung `Find Farmers` di tab Match Pembeli + saran produk siap beli).
+- **Chat Real-time (Polling DB) antar Petani, Pembeli, dan Admin** (`chat_messages` + `partials/chat-panel.blade.php` + tombol shortcut dari detail produk, pesanan, dan Smart Match).
+- Panel & Hak Akses Admin: statistik ringkas, CRUD komoditas, input referensi harga PIHPS, aktif/nonaktifkan barang Marketplace, reset password user, monitoring lengkap seluruh Order & Listing, Permintaan Kolektif, Pembayaran & Refund, Pengguna Platform, serta akses penuh fungsi Petani, Pembeli, dan Chat.
 
 ### Belum Dikerjakan (Backlog Berikutnya)
-- Frontend (rekan tim FE): tambahkan pilihan dropdown `payment_method` (`$paymentMethods`) di form checkout/pembayaran, kolom opsional `target_price` & tombol simulasi panen jatuh tempo di UI Rencana Panen, serta badge produk hasil otomatis dari Rencana Panen (`harvest_plan_id`).
 - Opsional: migrasi panel Admin ke Filament/Livewire bila dibutuhkan.
 - Persiapan akhir lomba: deployment publik web aplikasi & video demo aplikasi.

@@ -51,7 +51,7 @@
 
     $openDemandsCount = isset($demands) ? $demands->filter(fn($d) => in_array($d->status, ['open', 'partially_fulfilled']) && !($d->deadline_at && $d->deadline_at->isPast()))->count() : 0;
     $smartMatchesCount = isset($smartMatches) ? $smartMatches->count() : 0;
-    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || !empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest');
+    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || (($filters['sort'] ?? 'latest') !== 'latest');
 
     $sidebarPrices = collect();
     if (isset($priceReferences) && $priceReferences->count() > 0) {
@@ -84,7 +84,6 @@
                 'id' => $prod->id,
                 'title' => $prod->title,
                 'description' => $prod->description,
-                'grade' => $prod->grade,
                 'price_per_unit' => (float) $prod->price_per_unit,
                 'available_quantity' => (float) $prod->available_quantity,
                 'image_url' => $prod->image_path ? asset($prod->image_path) : '',
@@ -164,7 +163,7 @@
           mobileSidebarOpen: false,
           avatarMenuOpen: false,
           selectedDemandView: null,
-          showFilterBar: {{ (!empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest')) ? 'true' : 'false' }},
+          showFilterBar: {{ (($filters['sort'] ?? 'latest') !== 'latest') ? 'true' : 'false' }},
           showDemoTools: false,
           detailModal: false,
           detailProduct: null,
@@ -177,6 +176,7 @@
           buyQty: 10,
           cartItems: [],
           deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'),
+          deliveryNotes: '',
           navPillTop: 14,
           navPillHeight: 40,
           init() {
@@ -209,6 +209,12 @@
               this.activeTab = tab;
               this.mobileSidebarOpen = false;
               this.$nextTick(() => this.updateNavPill(tab));
+          },
+          openChatWith(partnerId) {
+              if (!partnerId) return;
+              this.closeAllModals();
+              this.switchTab('chat');
+              window.dispatchEvent(new CustomEvent('fb-open-chat', { detail: { partnerId: Number(partnerId) } }));
           },
           openFilterBar() {
               if (this.activeTab !== 'marketplace') {
@@ -334,6 +340,7 @@
                   collective: 'Collective',
                   smart_matching: 'Match',
                   prices: 'Prices',
+                  chat: 'Chat',
                   my_activity: 'History'
               };
               return titles[this.activeTab] || 'Marketplace';
@@ -426,6 +433,21 @@
                         </svg>
                         <span class="truncate">Prices</span>
                     </span>
+                </button>
+
+                <button type="button" x-ref="nav_chat" @click="switchTab('chat')"
+                        :class="activeTab === 'chat' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
+                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
+                    <span class="inline-flex items-center gap-3 min-w-0">
+                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                        </svg>
+                        <span class="truncate">Chat</span>
+                    </span>
+                    @if(($unreadChatCount ?? 0) > 0)
+                        <span :class="activeTab === 'chat' ? 'bg-white/20 text-white' : 'bg-brand text-white'"
+                              class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums transition-colors duration-200">{{ $unreadChatCount }}</span>
+                    @endif
                 </button>
 
                 <button type="button" x-ref="nav_my_activity" @click="switchTab('my_activity')"
@@ -549,9 +571,6 @@
                             @if(!empty($filters['commodity']))
                                 <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
                             @endif
-                            @if(!empty($filters['grade']))
-                                <input type="hidden" name="grade" value="{{ $filters['grade'] }}">
-                            @endif
                             @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
                                 <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
                             @endif
@@ -625,13 +644,13 @@
 
                         <!-- Commodity Category Chips (hidden scrollbar, horizontally scrollable) -->
                         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                            <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                            <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors shrink-0 {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
                                 All
                             </a>
                             @foreach($commodities as $c)
                                 @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
-                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                    class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors shrink-0 {{ $isSelectedComm ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
                                     {{ $c->name }}
                                 </a>
@@ -641,7 +660,7 @@
 
                     <!-- Advanced Filter Bar -->
                     <form x-show="showFilterBar" x-cloak x-transition action="{{ route('farmbridge.index') }}" method="GET"
-                          class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center">
+                          class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
                         <input type="hidden" name="tab" value="marketplace">
                         <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
                         <select name="commodity" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs text-ink">
@@ -650,13 +669,12 @@
                                 <option value="{{ $c->id }}" {{ (string)($filters['commodity'] ?? '') === (string)$c->id ? 'selected' : '' }}>{{ $c->name }}</option>
                             @endforeach
                         </select>
-                        <input type="text" name="grade" value="{{ $filters['grade'] ?? '' }}" placeholder="Grade (e.g. A)" class="px-3.5 py-2 rounded-xl border border-line bg-surface text-xs text-ink">
                         <select name="sort" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs text-ink">
                             <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Latest</option>
                             <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Lowest Price</option>
                             <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Highest Price</option>
                         </select>
-                        <button type="submit" class="sm:col-span-2 lg:col-span-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
                     </form>
 
                     <!-- Product Catalog Grid (4:3 Image Ratio) -->
@@ -675,9 +693,6 @@
                                             </svg>
                                             <span class="text-xs font-bold mt-1.5">{{ $prod->commodity->name }}</span>
                                         </div>
-                                    @endif
-                                    @if($prod->grade)
-                                        <span class="absolute top-2.5 right-2.5 bg-surface/95 text-ink text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-2xs">{{ $prod->grade }}</span>
                                     @endif
                                 </button>
 
@@ -743,7 +758,7 @@
                                 <div class="flex items-center gap-2 min-w-0">
                                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-soft text-brand shrink-0">Collective Progress</span>
                                     <h3 class="font-display font-bold text-sm sm:text-base text-ink truncate">
-                                        {{ $highlightDemand->commodity->name ?? 'Commodity' }} ({{ $highlightDemand->required_grade ?? 'Grade A' }})
+                                        {{ $highlightDemand->commodity->name ?? 'Commodity' }}
                                     </h3>
                                 </div>
                                 <button type="button" @click="selectedDemandView = {{ $highlightDemand->id }}"
@@ -815,7 +830,7 @@
                                     <div class="rounded-2xl border border-line/80 p-4 flex flex-col justify-between gap-3 hover:border-brand/40 transition-colors">
                                         <div class="space-y-2">
                                             <div class="flex items-center justify-between gap-2">
-                                                <span class="text-[11px] font-bold text-wallet">{{ $demand->commodity->name }} · {{ $demand->required_grade ?? 'Grade A' }}</span>
+                                                <span class="text-[11px] font-bold text-wallet">{{ $demand->commodity->name }}</span>
                                                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ $statusPill }}">{{ $shortStatus }}</span>
                                             </div>
                                             <div class="font-display font-bold text-sm text-ink">{{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }}</div>
@@ -867,7 +882,6 @@
                                         <div class="flex-1 space-y-3">
                                             <div class="flex flex-wrap items-center gap-2 text-xs">
                                                 <span class="px-2.5 py-0.5 rounded-full font-bold bg-wallet-soft text-wallet">{{ $demand->commodity->name }}</span>
-                                                <span class="px-2.5 py-0.5 rounded-full font-bold bg-ground text-ink">{{ $demand->required_grade ?? 'Grade A' }}</span>
                                                 @if($demand->payment)
                                                     <span class="px-2.5 py-0.5 rounded-full font-bold bg-brand-soft text-brand">Escrow Paid</span>
                                                 @else
@@ -974,34 +988,115 @@
                          x-transition:enter="transition ease-out duration-250"
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
-                         class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
-                    <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Smart Matching</h2>
-                    @forelse($smartMatches as $rec)
-                        @php $md = $rec->buyerDemand; $unit = $md?->commodity?->unit ?? 'kg'; $rem = $md ? max(0, (float) $md->required_quantity - (float) $md->fulfilled_quantity) : 0; @endphp
-                        <div class="p-4 rounded-2xl border border-line/80 space-y-2.5">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div class="text-xs min-w-0">
-                                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-violet-soft text-violet">{{ number_format($rec->match_score, 0) }}%</span>
-                                    <strong class="ml-2 text-sm text-ink break-words">{{ $md?->commodity?->name ?? 'Commodity' }} ({{ number_format($rem, 0, ',', '.') }} {{ $unit }})</strong>
-                                </div>
-                                @if($md && $currentUser && $md->buyer_id === $currentUser->id && in_array($md->status, ['open', 'partially_fulfilled']) && $rem > 0)
-                                    <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
-                                        @csrf<input type="hidden" name="demand_id" value="{{ $md->id }}">
-                                        <button type="submit" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-violet-soft text-ink cursor-pointer">Recalculate</button>
-                                    </form>
-                                @endif
+                         class="space-y-5">
+                    <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Smart Matching</h2>
+                                <p class="text-xs text-ink-muted mt-0.5">Match your open collective demands with farmer harvest plans &amp; ready marketplace stock.</p>
                             </div>
-                            @foreach($rec->items as $mi)
-                                @php $hp = $mi->harvestPlan; @endphp
-                                <div class="px-3.5 py-2.5 rounded-xl bg-ground flex items-center justify-between gap-2 text-xs">
-                                    <span class="truncate">{{ $hp?->farmer?->name ?? 'Farmer' }} · {{ optional($hp?->estimated_harvest_date)->format('d M Y') }}</span>
-                                    <strong class="text-brand tabular-nums shrink-0">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong>
-                                </div>
-                            @endforeach
+                            <button type="button" @click="newDemandModal = true" class="px-4 py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer">
+                                + Create Demand
+                            </button>
                         </div>
-                    @empty
-                        <p class="py-10 text-center text-xs text-ink-muted">No recommendations yet.</p>
-                    @endforelse
+
+                        @if(isset($openBuyerDemands) && $openBuyerDemands->count() > 0)
+                            <div class="p-3.5 rounded-2xl bg-ground/70 border border-line/70 space-y-2.5">
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Your Open Demands</div>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                    @foreach($openBuyerDemands as $od)
+                                        @php $odRem = max(0, (float) $od->required_quantity - (float) $od->fulfilled_quantity); @endphp
+                                        <div class="p-3 rounded-xl bg-surface border border-line/80 flex items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <div class="font-bold text-ink truncate">{{ $od->commodity?->name ?? 'Commodity' }}</div>
+                                                <div class="text-[11px] text-ink-muted">Remaining {{ number_format($odRem, 0, ',', '.') }} {{ $od->commodity?->unit ?? 'kg' }} · Target {{ \Carbon\Carbon::parse($od->needed_date)->format('d M Y') }}</div>
+                                            </div>
+                                            <form action="{{ route('farmbridge.generate-matches') }}" method="POST" class="shrink-0">
+                                                @csrf
+                                                <input type="hidden" name="demand_id" value="{{ $od->id }}">
+                                                <input type="hidden" name="_tab" value="smart_matching">
+                                                <button type="submit" class="px-3.5 py-1.5 rounded-full bg-violet hover:opacity-90 text-white font-bold text-[11px] cursor-pointer">
+                                                    Find Farmers
+                                                </button>
+                                            </form>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
+
+                        @forelse($smartMatches as $rec)
+                            @php $md = $rec->buyerDemand; $unit = $md?->commodity?->unit ?? 'kg'; $rem = $md ? max(0, (float) $md->required_quantity - (float) $md->fulfilled_quantity) : 0; @endphp
+                            <div class="p-4 rounded-2xl border border-line/80 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="text-xs min-w-0">
+                                        <span class="px-2.5 py-0.5 rounded-full font-bold bg-violet-soft text-violet">{{ number_format($rec->match_score, 0) }}%</span>
+                                        <strong class="ml-2 text-sm text-ink break-words">{{ $md?->commodity?->name ?? 'Commodity' }} ({{ number_format($rem, 0, ',', '.') }} {{ $unit }} needed)</strong>
+                                    </div>
+                                    @if($md && $currentUser && $md->buyer_id === $currentUser->id && in_array($md->status, ['open', 'partially_fulfilled']) && $rem > 0)
+                                        <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
+                                            @csrf<input type="hidden" name="demand_id" value="{{ $md->id }}"><input type="hidden" name="_tab" value="smart_matching">
+                                            <button type="submit" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-violet-soft text-ink cursor-pointer">Recalculate</button>
+                                        </form>
+                                    @endif
+                                </div>
+                                <div class="space-y-2">
+                                    @foreach($rec->items as $mi)
+                                        @php $hp = $mi->harvestPlan; $farmerUser = $hp?->farmer; $linkedProd = $hp?->productListing; @endphp
+                                        <div class="px-3.5 py-2.5 rounded-xl bg-ground flex flex-wrap items-center justify-between gap-2 text-xs">
+                                            <div class="min-w-0">
+                                                <div class="font-bold text-ink truncate">
+                                                    {{ $farmerUser?->farmerProfile?->farm_name ?: ($farmerUser?->name ?? 'Farmer') }}
+                                                    @if($farmerUser?->farmerProfile?->city)
+                                                        <span class="font-normal text-ink-muted">· {{ $farmerUser->farmerProfile->city }}</span>
+                                                    @endif
+                                                </div>
+                                                <div class="text-[11px] text-ink-muted">
+                                                    Harvest {{ optional($hp?->estimated_harvest_date)->format('d M Y') }} · Can supply <strong class="text-brand">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong> ({{ number_format($mi->match_score, 0) }}%)
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                @if($linkedProd && $linkedProd->status === 'active' && (float) $linkedProd->available_quantity > 0)
+                                                    <button type="button" @click="openBuyProduct({{ $linkedProd->id }})" class="px-3 py-1 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">
+                                                        Buy Ready Stock
+                                                    </button>
+                                                @endif
+                                                @if($farmerUser)
+                                                    <button type="button" @click="openChatWith({{ $farmerUser->id }})" class="px-3 py-1 rounded-full bg-surface border border-line hover:border-brand text-ink font-bold text-[11px] cursor-pointer">
+                                                        Chat Farmer
+                                                    </button>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @empty
+                            <p class="py-6 text-center text-xs text-ink-muted">No harvest plan matches found yet. Create a demand above or click "Find Farmers".</p>
+                        @endforelse
+                    </div>
+
+                    @if(isset($marketplaceMatchSuggestions) && $marketplaceMatchSuggestions->count() > 0)
+                        <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+                            <h3 class="font-display font-extrabold text-base text-ink">Ready Marketplace Stock Matching Your Demands</h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                @foreach($marketplaceMatchSuggestions as $ms)
+                                    <div class="p-3.5 rounded-2xl border border-line/80 bg-ground/40 space-y-2 text-xs">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="px-2 py-0.5 rounded-full bg-brand-soft text-brand font-bold text-[10px]">{{ $ms->commodity->name }}</span>
+                                            <span class="font-bold text-ink-muted tabular-nums">{{ number_format($ms->available_quantity, 0, ',', '.') }} {{ $ms->commodity->unit }}</span>
+                                        </div>
+                                        <div class="font-bold text-ink truncate">{{ $ms->title }}</div>
+                                        <div class="text-brand font-extrabold">Rp {{ number_format($ms->price_per_unit, 0, ',', '.') }}/{{ $ms->commodity->unit }}</div>
+                                        <div class="grid grid-cols-2 gap-1.5 pt-1">
+                                            <button type="button" @click="openBuyProduct({{ $ms->id }})" class="py-1.5 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">Buy Now</button>
+                                            <button type="button" @click="openChatWith({{ $ms->farmer_id }})" class="py-1.5 rounded-full bg-surface border border-line text-ink font-bold text-[11px] cursor-pointer">Chat</button>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </section>
 
                 <!-- ========================================== -->
@@ -1030,6 +1125,16 @@
                             </tbody>
                         </table>
                     </div>
+                </section>
+
+                <!-- ========================================== -->
+                <!-- TAB 4B: CHAT ANTAR PETANI & PEMBELI        -->
+                <!-- ========================================== -->
+                <section x-show="activeTab === 'chat'" x-cloak
+                         x-transition:enter="transition ease-out duration-250"
+                         x-transition:enter-start="opacity-0 translate-y-2"
+                         x-transition:enter-end="opacity-100 translate-y-0">
+                    @include('partials.chat-panel')
                 </section>
 
                 <!-- ========================================== -->
@@ -1096,33 +1201,67 @@
                             <div class="space-y-3">
                                 @foreach($myOrders as $ord)
                                     @foreach($ord->items as $it)
-                                        @php $step = match($it->status) { 'packing' => 1, 'shipped' => 2, 'completed' => 4, default => 1 }; @endphp
+                                        @php
+                                            $step = match($it->status) { 'packing' => 1, 'shipped' => 2, 'completed' => 4, default => 1 };
+                                            $sellerId = $it->productListing?->farmer_id;
+                                        @endphp
                                         <div class="p-4 rounded-2xl bg-ground space-y-3 text-xs">
-                                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                                <div>
-                                                    <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Product' }}</strong>
-                                                    <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($ord->total_amount, 0, ',', '.') }}</span>
-                                                </div>
-                                                @if($it->status === 'shipped')
-                                                    <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
-                                                        @csrf<input type="hidden" name="order_item_id" value="{{ $it->id }}"><input type="hidden" name="_tab" value="my_activity">
-                                                        <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
-                                                            <span x-text="loading ? '...' : 'Confirm Received'"></span>
-                                                        </button>
-                                                    </form>
-                                                @elseif($it->status === 'completed')
-                                                    <span class="text-brand font-bold">Completed</span>
-                                                @endif
-                                            </div>
-                                            <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
-                                                @foreach(['Packing', 'Shipped', 'Received', 'Released'] as $idx => $label)
-                                                    @php $done = $step >= ($idx + 1); @endphp
-                                                    <div class="flex flex-col items-center gap-1">
-                                                        <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
-                                                        <span class="{{ $done ? 'text-ink' : 'text-ink-muted' }}">{{ $label }}</span>
+                                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                                <div class="space-y-1 min-w-0">
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Product' }}</strong>
+                                                        @if($it->status === 'cancelled')
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral">Cancelled</span>
+                                                        @endif
                                                     </div>
-                                                @endforeach
+                                                    <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($it->subtotal, 0, ',', '.') }} · {{ $ord->delivery_address }}</span>
+                                                    @if($ord->delivery_notes)
+                                                        <span class="text-[11px] text-ink block bg-surface px-2.5 py-1 rounded-lg border border-line/70">
+                                                            <strong>Delivery Note:</strong> {{ $ord->delivery_notes }}
+                                                        </span>
+                                                    @endif
+                                                    @if($it->status === 'cancelled' && $it->cancellation_reason)
+                                                        <span class="text-[11px] text-coral block">Reason: {{ $it->cancellation_reason }}</span>
+                                                    @endif
+                                                </div>
+                                                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                                    @if($sellerId)
+                                                        <button type="button" @click="openChatWith({{ $sellerId }})" class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink cursor-pointer">
+                                                            Chat Seller
+                                                        </button>
+                                                    @endif
+                                                    @if($it->status === 'packing')
+                                                        <form action="{{ route('farmbridge.cancel-order-item') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
+                                                            @csrf
+                                                            <input type="hidden" name="order_item_id" value="{{ $it->id }}">
+                                                            <input type="hidden" name="_tab" value="my_activity">
+                                                            <button type="submit" :disabled="loading" class="px-3.5 py-1.5 rounded-full text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer disabled:opacity-60">
+                                                                <span x-text="loading ? '...' : 'Cancel Order'"></span>
+                                                            </button>
+                                                        </form>
+                                                    @elseif($it->status === 'shipped')
+                                                        <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
+                                                            @csrf<input type="hidden" name="order_item_id" value="{{ $it->id }}"><input type="hidden" name="_tab" value="my_activity">
+                                                            <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
+                                                                <span x-text="loading ? '...' : 'Confirm Received'"></span>
+                                                            </button>
+                                                        </form>
+                                                    @elseif($it->status === 'completed')
+                                                        <span class="text-brand font-bold">Completed</span>
+                                                    @endif
+                                                </div>
                                             </div>
+                                            @if($it->status !== 'cancelled')
+                                                <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
+                                                    @foreach(['Packing', 'Shipped', 'Received', 'Released'] as $idx => $label)
+                                                        @php $done = $step >= ($idx + 1); @endphp
+                                                        <div class="flex flex-col items-center gap-1">
+                                                            <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
+                                                            <span class="{{ $done ? 'text-ink' : 'text-ink-muted' }}">{{ $label }}</span>
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            @endif
                                         </div>
                                     @endforeach
                                 @endforeach
@@ -1207,8 +1346,6 @@
                                     <span class="text-xs font-bold mt-1.5" x-show="detailProduct.commodity_name" x-text="detailProduct.commodity_name"></span>
                                 </div>
                             </template>
-                            <span x-show="detailProduct.grade" x-text="detailProduct.grade"
-                                  class="absolute top-3 right-3 bg-surface/95 text-ink text-[11px] font-bold px-2.5 py-1 rounded-full shadow-xs"></span>
                         </div>
 
                         <div class="space-y-2.5">
@@ -1238,16 +1375,22 @@
                             </div>
                         </div>
 
-                        <div x-show="detailProduct.seller_name" class="p-3 rounded-2xl bg-ground border border-line/70 flex items-center gap-2.5 text-xs">
-                            <div class="w-8 h-8 rounded-full bg-brand-soft text-brand flex items-center justify-center shrink-0">
-                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" />
-                                </svg>
+                        <div x-show="detailProduct.seller_name" class="p-3 rounded-2xl bg-ground border border-line/70 flex items-center justify-between gap-2.5 text-xs">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-8 h-8 rounded-full bg-brand-soft text-brand flex items-center justify-center shrink-0">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35" />
+                                    </svg>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Seller</div>
+                                    <div class="font-bold text-ink truncate" x-text="detailProduct.seller_name"></div>
+                                </div>
                             </div>
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Seller</div>
-                                <div class="font-bold text-ink truncate" x-text="detailProduct.seller_name"></div>
-                            </div>
+                            <button type="button" x-show="detailProduct.seller_id" @click="openChatWith(detailProduct.seller_id)"
+                                    class="px-3 py-1.5 rounded-full bg-surface border border-line hover:border-brand text-xs font-bold text-ink shrink-0 cursor-pointer">
+                                Chat Seller
+                            </button>
                         </div>
 
                         <div x-show="detailProduct.description" class="space-y-1">
@@ -1335,6 +1478,10 @@
                         <div>
                             <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Address</label>
                             <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-4 py-2 rounded-xl border border-line text-xs" required></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Note (Optional)</label>
+                            <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="House landmarks, gate color, recipient instructions..." class="w-full px-4 py-2 rounded-xl border border-line text-xs"></textarea>
                         </div>
                         @include('partials.payment-methods')
                         <div class="p-3 bg-brand-soft rounded-2xl flex justify-between items-center text-xs font-bold text-brand">
@@ -1447,7 +1594,6 @@
                                                         <div class="font-bold text-xs text-ink line-clamp-1" x-text="item.title"></div>
                                                         <div class="text-[11px] text-ink-muted">
                                                             <span x-text="'Rp ' + Number(item.price || 0).toLocaleString('id-ID') + '/' + (item.unit || 'kg')"></span>
-                                                            <span x-show="item.grade" x-text="' · ' + item.grade"></span>
                                                         </div>
                                                     </div>
                                                     <button type="button" @click="removeCartItem(item.id)"
@@ -1559,6 +1705,10 @@
                         <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Address</label>
                         <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></textarea>
                     </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Note (Optional)</label>
+                        <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="House landmarks, gate color, recipient instructions..." class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea>
+                    </div>
 
                     @include('partials.payment-methods')
 
@@ -1622,15 +1772,9 @@
                             <input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs">
                         </div>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Quantity</label>
-                            <input type="number" name="required_quantity" x-model="demandQty" min="10" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Grade</label>
-                            <input type="text" name="required_grade" value="Grade A" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs">
-                        </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Quantity (<span x-text="demandCommodity"></span>)</label>
+                        <input type="number" name="required_quantity" x-model="demandQty" min="10" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Target Date</label>

@@ -15,6 +15,7 @@ class Order extends Model
         'subtotal',
         'total_amount',
         'delivery_address',
+        'delivery_notes',
         'status',
     ];
 

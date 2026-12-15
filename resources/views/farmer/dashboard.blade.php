@@ -10,6 +10,8 @@
     $packingOrdersCount = isset($incomingOrders) ? $incomingOrders->where('status', 'packing')->count() : 0;
     $shippedOrdersCount = isset($incomingOrders) ? $incomingOrders->where('status', 'shipped')->count() : 0;
     $completedOrdersCount = isset($incomingOrders) ? $incomingOrders->where('status', 'completed')->count() : 0;
+    $cancelledOrdersCount = isset($incomingOrders) ? $incomingOrders->where('status', 'cancelled')->count() : 0;
+    $cancelledAlertCount = isset($cancelledOrderAlerts) ? $cancelledOrderAlerts->count() : 0;
     $packingContribCount = isset($myContributions) ? $myContributions->whereIn('status', ['accepted', 'packing'])->count() : 0;
     $needToShipTotal = $packingOrdersCount + $packingContribCount;
 
@@ -29,7 +31,7 @@
 
     $slaWarningCount = isset($slaWarningItems) ? $slaWarningItems->count() : 0;
     $incompleteProfile = $currentUser && !$currentUser->hasCompleteProfile();
-    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || !empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest');
+    $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || (($filters['sort'] ?? 'latest') !== 'latest');
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -84,7 +86,7 @@
           mobileSidebarOpen: false,
           avatarMenuOpen: false,
           orderStatusFilter: 'all',
-          showFilterBar: {{ (!empty($filters['grade']) || (($filters['sort'] ?? 'latest') !== 'latest')) ? 'true' : 'false' }},
+          showFilterBar: {{ (($filters['sort'] ?? 'latest') !== 'latest') ? 'true' : 'false' }},
           selectedDemandView: null,
           showDemoTools: false,
           contributeModal: false,
@@ -138,6 +140,11 @@
               this.mobileSidebarOpen = false;
               this.$nextTick(() => this.updateNavPill(tab));
           },
+          openChatWith(partnerId) {
+              if (!partnerId) return;
+              this.switchTab('chat');
+              window.dispatchEvent(new CustomEvent('fb-open-chat', { detail: { partnerId: Number(partnerId) } }));
+          },
           get pageTitle() {
               const titles = {
                   marketplace: 'My Products',
@@ -145,6 +152,7 @@
                   collective: 'Collective',
                   smart_matching: 'Harvest & Match',
                   prices: 'Prices',
+                  chat: 'Chat',
                   my_activity: 'Payouts'
               };
               return titles[this.activeTab] || 'My Products';
@@ -253,6 +261,21 @@
                     </span>
                 </button>
 
+                <button type="button" x-ref="nav_chat" @click="switchTab('chat')"
+                        :class="activeTab === 'chat' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
+                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
+                    <span class="inline-flex items-center gap-3 min-w-0">
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                        </svg>
+                        <span class="truncate">Chat</span>
+                    </span>
+                    @if(($unreadChatCount ?? 0) > 0)
+                        <span :class="activeTab === 'chat' ? 'bg-white/20 text-white' : 'bg-brand text-white'"
+                              class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums transition-colors duration-200">{{ $unreadChatCount }}</span>
+                    @endif
+                </button>
+
                 <button type="button" x-ref="nav_my_activity" @click="switchTab('my_activity')"
                         :class="activeTab === 'my_activity' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
                         class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
@@ -290,9 +313,6 @@
                         <input type="hidden" name="tab" value="marketplace">
                         @if(!empty($filters['commodity']))
                             <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
-                        @endif
-                        @if(!empty($filters['grade']))
-                            <input type="hidden" name="grade" value="{{ $filters['grade'] }}">
                         @endif
                         @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
                             <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
@@ -362,9 +382,44 @@
 
             <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
 
-                <!-- Pengingat Aksi Persisten (SLA & Profil Kebun) -->
-                @if($slaWarningCount > 0 || $incompleteProfile)
+                <!-- Pengingat Aksi Persisten (SLA, Pesanan Dibatalkan & Profil Kebun) -->
+                @if($slaWarningCount > 0 || $cancelledAlertCount > 0 || $incompleteProfile)
                     <div class="space-y-2">
+                        @if($cancelledAlertCount > 0)
+                            <div class="px-4 py-3 rounded-2xl bg-coral-soft border border-coral/25 text-coral text-xs space-y-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <strong>Order Cancellation Notice ({{ $cancelledAlertCount }}):</strong>
+                                    <form action="{{ route('farmbridge.farmer.dismiss-cancelled-alert') }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="_tab" value="incoming_orders">
+                                        <button type="submit" class="px-3 py-1 rounded-full bg-coral text-white font-bold text-[11px] cursor-pointer">Mark All Read</button>
+                                    </form>
+                                </div>
+                                <div class="space-y-1.5">
+                                    @foreach($cancelledOrderAlerts as $cal)
+                                        <div class="px-3 py-2 rounded-xl bg-surface/90 text-ink flex flex-wrap items-center justify-between gap-2">
+                                            <span class="min-w-0">
+                                                <strong>{{ $cal->order->order_code ?? ('ORD-' . $cal->order_id) }}</strong> ·
+                                                {{ $cal->productListing->title ?? 'Product' }} ({{ number_format($cal->quantity, 0, ',', '.') }} {{ $cal->productListing->commodity->unit ?? 'kg' }})
+                                                cancelled by <strong>{{ $cal->order->buyer->name ?? 'Buyer' }}</strong>
+                                                @if($cal->cancellation_reason) — <em>{{ $cal->cancellation_reason }}</em>@endif
+                                            </span>
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                @if($cal->order?->buyer_id)
+                                                    <button type="button" @click="openChatWith({{ $cal->order->buyer_id }})" class="px-2.5 py-1 rounded-full bg-ground border border-line text-[11px] font-bold text-ink cursor-pointer">Chat Buyer</button>
+                                                @endif
+                                                <form action="{{ route('farmbridge.farmer.dismiss-cancelled-alert') }}" method="POST">
+                                                    @csrf
+                                                    <input type="hidden" name="order_item_id" value="{{ $cal->id }}">
+                                                    <input type="hidden" name="_tab" value="incoming_orders">
+                                                    <button type="submit" class="px-2.5 py-1 rounded-full bg-coral-soft text-coral text-[11px] font-bold cursor-pointer">Dismiss</button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
                         @if($slaWarningCount > 0)
                             <div class="px-4 py-3 rounded-2xl bg-amber-soft text-amber text-xs font-semibold flex items-center justify-between gap-3">
                                 <span><strong>SLA Shipping Warning:</strong> {{ $slaWarningCount }} supplies are approaching the D+14 shipping deadline.</span>
@@ -400,13 +455,13 @@
                         <!-- Commodity Category Chips aligned with Filter Button -->
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                                <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                    class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
                                     All
                                 </a>
                                 @foreach($commodities as $c)
                                     @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
-                                    <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'grade' => $filters['grade'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
+                                    <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'commodity' => $c->id, 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                        class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ $isSelectedComm ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
                                         {{ $c->name }}
                                     </a>
@@ -430,20 +485,19 @@
                     </div>
 
                     <form x-show="showFilterBar" x-cloak x-transition action="{{ route('farmbridge.index') }}" method="GET"
-                          class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center">
+                          class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
                         <input type="hidden" name="tab" value="marketplace">
                         <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
                         <select name="commodity" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs">
                             <option value="">All Commodities</option>
                             @foreach($commodities as $c)<option value="{{ $c->id }}" {{ (string)($filters['commodity'] ?? '') === (string)$c->id ? 'selected' : '' }}>{{ $c->name }}</option>@endforeach
                         </select>
-                        <input type="text" name="grade" value="{{ $filters['grade'] ?? '' }}" placeholder="Grade (e.g. A)" class="px-3.5 py-2 rounded-xl border border-line bg-surface text-xs">
                         <select name="sort" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs">
                             <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Latest</option>
                             <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Lowest Price</option>
                             <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Highest Price</option>
                         </select>
-                        <button type="submit" class="sm:col-span-2 lg:col-span-2 px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
                     </form>
 
                     <!-- Grid Produk (Rasio Gambar 4:3 + Placeholder Berikon) -->
@@ -479,7 +533,7 @@
                                     </div>
                                     <div class="p-4 pb-2 space-y-1">
                                         <div class="flex items-center justify-between text-[11px] text-ink-muted">
-                                            <span>{{ $prod->commodity->name }} · {{ $prod->grade ?? 'Grade A' }}</span>
+                                            <span>{{ $prod->commodity->name }}</span>
                                             <span class="font-bold tabular-nums {{ $isOut ? 'text-coral' : ($isLow ? 'text-amber' : '') }}">{{ number_format($qty, 0, ',', '.') }} {{ $prod->commodity->unit }}</span>
                                         </div>
                                         <h3 class="font-display font-bold text-sm text-ink line-clamp-1">{{ $prod->title }}</h3>
@@ -551,6 +605,7 @@
                                 <button type="button" @click="orderStatusFilter = 'packing'" :class="orderStatusFilter === 'packing' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'" class="px-3 py-1 rounded-full text-xs font-bold cursor-pointer">Packing ({{ $packingOrdersCount }})</button>
                                 <button type="button" @click="orderStatusFilter = 'shipped'" :class="orderStatusFilter === 'shipped' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'" class="px-3 py-1 rounded-full text-xs font-bold cursor-pointer">Shipped ({{ $shippedOrdersCount }})</button>
                                 <button type="button" @click="orderStatusFilter = 'completed'" :class="orderStatusFilter === 'completed' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'" class="px-3 py-1 rounded-full text-xs font-bold cursor-pointer">Completed ({{ $completedOrdersCount }})</button>
+                                <button type="button" @click="orderStatusFilter = 'cancelled'" :class="orderStatusFilter === 'cancelled' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'" class="px-3 py-1 rounded-full text-xs font-bold cursor-pointer">Cancelled ({{ $cancelledOrdersCount }})</button>
                             </div>
                         </div>
 
@@ -558,16 +613,16 @@
                             <div class="divide-y divide-line/70">
                                 @foreach($incomingOrders as $ordItem)
                                     @php
-                                        $ordBadge = match($ordItem->status) { 'packing' => 'bg-amber-soft text-amber', 'shipped' => 'bg-wallet-soft text-wallet', 'completed' => 'bg-brand-soft text-brand', default => 'bg-ground text-ink-muted' };
-                                        $ordLabel = match($ordItem->status) { 'packing' => 'Packing', 'shipped' => 'Shipped', 'completed' => 'Completed', default => ucfirst($ordItem->status) };
+                                        $ordBadge = match($ordItem->status) { 'packing' => 'bg-amber-soft text-amber', 'shipped' => 'bg-wallet-soft text-wallet', 'completed' => 'bg-brand-soft text-brand', 'cancelled' => 'bg-coral-soft text-coral', default => 'bg-ground text-ink-muted' };
+                                        $ordLabel = match($ordItem->status) { 'packing' => 'Packing', 'shipped' => 'Shipped', 'completed' => 'Completed', 'cancelled' => 'Cancelled by Buyer', default => ucfirst($ordItem->status) };
                                     @endphp
                                     <div x-show="orderStatusFilter === 'all' || orderStatusFilter === '{{ $ordItem->status }}'"
                                          x-transition:enter="transition ease-out duration-200"
                                          x-transition:enter-start="opacity-0 translate-y-1"
                                          x-transition:enter-end="opacity-100 translate-y-0"
                                          class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                        <div class="space-y-0.5 text-xs">
-                                            <div class="flex items-center gap-2">
+                                        <div class="space-y-1 text-xs min-w-0">
+                                            <div class="flex flex-wrap items-center gap-2">
                                                 <span class="font-mono font-bold text-ink">{{ $ordItem->order->order_code ?? ('ORD-' . $ordItem->order_id) }}</span>
                                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $ordBadge }}">{{ $ordLabel }}</span>
                                             </div>
@@ -575,15 +630,31 @@
                                             <div class="text-ink-muted">
                                                 {{ $ordItem->order->buyer->name ?? 'Buyer' }} · {{ number_format($ordItem->quantity, 0, ',', '.') }} {{ $ordItem->productListing->commodity->unit ?? 'kg' }} · <strong class="text-brand">Rp {{ number_format($ordItem->subtotal, 0, ',', '.') }}</strong>
                                             </div>
+                                            @if($ordItem->order?->delivery_address)
+                                                <div class="text-[11px] text-ink-muted">Address: {{ $ordItem->order->delivery_address }}</div>
+                                            @endif
+                                            @if($ordItem->order?->delivery_notes)
+                                                <div class="text-[11px] text-ink bg-ground px-2.5 py-1 rounded-lg inline-block"><strong>Note:</strong> {{ $ordItem->order->delivery_notes }}</div>
+                                            @endif
+                                            @if($ordItem->status === 'cancelled' && $ordItem->cancellation_reason)
+                                                <div class="text-[11px] text-coral">Reason: {{ $ordItem->cancellation_reason }}</div>
+                                            @endif
                                         </div>
-                                        @if($ordItem->status === 'packing')
-                                            <form action="{{ route('farmbridge.ship-order-item') }}" method="POST" x-data="{ loading: false }" @submit="loading = true" class="shrink-0">
-                                                @csrf<input type="hidden" name="order_item_id" value="{{ $ordItem->id }}"><input type="hidden" name="_tab" value="incoming_orders">
-                                                <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
-                                                    <span x-text="loading ? '...' : 'Mark as Shipped'"></span>
+                                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                            @if($ordItem->order?->buyer_id)
+                                                <button type="button" @click="openChatWith({{ $ordItem->order->buyer_id }})" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand border border-line cursor-pointer">
+                                                    Chat Buyer
                                                 </button>
-                                            </form>
-                                        @endif
+                                            @endif
+                                            @if($ordItem->status === 'packing')
+                                                <form action="{{ route('farmbridge.ship-order-item') }}" method="POST" x-data="{ loading: false }" @submit="loading = true" class="shrink-0">
+                                                    @csrf<input type="hidden" name="order_item_id" value="{{ $ordItem->id }}"><input type="hidden" name="_tab" value="incoming_orders">
+                                                    <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
+                                                        <span x-text="loading ? '...' : 'Mark as Shipped'"></span>
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        </div>
                                     </div>
                                 @endforeach
                             </div>
@@ -651,7 +722,7 @@
                                     <div class="rounded-2xl border border-line/80 p-4 flex flex-col justify-between gap-3 hover:border-brand/40 transition-colors">
                                         <div class="space-y-2">
                                             <div class="flex items-center justify-between gap-2">
-                                                <span class="text-[11px] font-bold text-wallet">{{ $demand->commodity->name }} · {{ $demand->required_grade ?? 'Grade A' }}</span>
+                                                <span class="text-[11px] font-bold text-wallet">{{ $demand->commodity->name }}</span>
                                                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold {{ $statusPill }}">{{ $shortStatus }}</span>
                                             </div>
                                             <div class="font-display font-bold text-sm text-ink">{{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }}</div>
@@ -712,7 +783,9 @@
                                         <div class="flex-1 space-y-3">
                                             <div class="flex items-center gap-2 text-xs">
                                                 <span class="px-2.5 py-0.5 rounded-full font-bold bg-wallet-soft text-wallet">{{ $demand->commodity->name }}</span>
-                                                <span class="px-2.5 py-0.5 rounded-full font-bold bg-ground text-ink">{{ $demand->required_grade ?? 'Grade A' }}</span>
+                                                @if($demand->buyer_id)
+                                                    <button type="button" @click="openChatWith({{ $demand->buyer_id }})" class="px-2.5 py-0.5 rounded-full font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand cursor-pointer">Chat Buyer</button>
+                                                @endif
                                             </div>
                                             <h3 class="font-display font-extrabold text-lg text-ink">{{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }} {{ $demand->commodity->name }}</h3>
                                             <div class="text-xs text-ink-muted">{{ $demand->delivery_location }} · {{ \Carbon\Carbon::parse($demand->needed_date)->format('d M Y') }}</div>
@@ -826,15 +899,25 @@
                                             <div class="font-display font-extrabold text-base text-ink tabular-nums">
                                                 {{ number_format($plan->available_quantity, 0, ',', '.') }} / {{ number_format($plan->estimated_quantity, 0, ',', '.') }} {{ $plan->commodity->unit ?? 'kg' }}
                                             </div>
-                                            <div class="text-xs text-ink-muted">{{ optional($plan->estimated_harvest_date)->format('d M Y') }} · {{ $plan->grade ?? 'Grade A' }}</div>
+                                            <div class="text-xs text-ink-muted">Harvest {{ optional($plan->estimated_harvest_date)->format('d M Y') }}@if($plan->target_price) · Target Rp {{ number_format($plan->target_price, 0, ',', '.') }}@endif</div>
                                         </div>
-                                        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-line/70">
-                                            <button type="button" @click="selectedHarvestPlan = {{ $plan->toJson() }}; editHarvestPlanModal = true" class="py-1.5 rounded-full text-xs font-bold bg-ground cursor-pointer">Edit</button>
-                                            <button type="button"
-                                                    @click="openConfirm('Delete Harvest Plan?', 'This harvest plan will be removed from your list.', '{{ route('farmbridge.harvest-plans.delete') }}', 'harvest_plan_id', {{ $plan->id }}, 'Yes, Delete')"
-                                                    class="w-full py-1.5 rounded-full text-xs font-bold border border-line hover:bg-coral-soft text-coral cursor-pointer transition-colors">
-                                                Delete
-                                            </button>
+                                        <div class="space-y-2 pt-2 border-t border-line/70">
+                                            <div class="grid grid-cols-2 gap-2">
+                                                <button type="button" @click="selectedHarvestPlan = {{ $plan->toJson() }}; editHarvestPlanModal = true" class="py-1.5 rounded-full text-xs font-bold bg-ground cursor-pointer">Edit</button>
+                                                <button type="button"
+                                                        @click="openConfirm('Delete Harvest Plan?', 'This harvest plan will be removed from your list.', '{{ route('farmbridge.harvest-plans.delete') }}', 'harvest_plan_id', {{ $plan->id }}, 'Yes, Delete')"
+                                                        class="w-full py-1.5 rounded-full text-xs font-bold border border-line hover:bg-coral-soft text-coral cursor-pointer transition-colors">
+                                                    Delete
+                                                </button>
+                                            </div>
+                                            @if($plan->status !== 'harvested' && (float) $plan->available_quantity > 0)
+                                                <form x-show="showDemoTools" x-cloak action="{{ route('farmbridge.simulate-harvest-due') }}" method="POST">
+                                                    @csrf
+                                                    <input type="hidden" name="harvest_plan_id" value="{{ $plan->id }}">
+                                                    <input type="hidden" name="_tab" value="marketplace">
+                                                    <button type="submit" class="w-full py-1 rounded-full text-[11px] font-semibold bg-ground border border-dashed border-slate-300 text-ink-muted cursor-pointer">Simulate Harvest Due</button>
+                                                </form>
+                                            @endif
                                         </div>
                                     </div>
                                 @endforeach
@@ -859,21 +942,26 @@
                                         $canTakeMatch = $currentUser && ($hp?->farmer_id === $currentUser->id) && $md && $rem > 0 && in_array($md->status, ['open', 'partially_fulfilled']) && !($md->deadline_at && $md->deadline_at->isPast()) && (float) ($hp?->available_quantity ?? 0) > 0;
                                         $takeQty = min((float) $mi->matched_quantity, $rem, (float) ($hp?->available_quantity ?? 0));
                                     @endphp
-                                    <div class="px-3.5 py-2.5 rounded-xl bg-ground flex items-center justify-between gap-2 text-xs">
+                                    <div class="px-3.5 py-2.5 rounded-xl bg-ground flex flex-wrap items-center justify-between gap-2 text-xs">
                                         <span>{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }} ({{ optional($hp?->estimated_harvest_date)->format('d M Y') }})</span>
-                                        @if($canTakeMatch && $takeQty >= 1)
-                                            <form action="{{ route('farmbridge.contribute') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
-                                                @csrf
-                                                <input type="hidden" name="_tab" value="smart_matching">
-                                                <input type="hidden" name="demand_id" value="{{ $md->id }}">
-                                                <input type="hidden" name="harvest_plan_id" value="{{ $hp->id }}">
-                                                <input type="hidden" name="match_recommendation_id" value="{{ $rec->id }}">
-                                                <input type="hidden" name="contributed_quantity" value="{{ $takeQty }}">
-                                                <button type="submit" :disabled="loading" class="px-3.5 py-1 rounded-full bg-brand text-white font-bold cursor-pointer disabled:opacity-60">
-                                                    <span x-text="loading ? '...' : 'Supply {{ number_format($takeQty, 0, ',', '.') }} {{ $unit }}'"></span>
-                                                </button>
-                                            </form>
-                                        @endif
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            @if($md?->buyer_id)
+                                                <button type="button" @click="openChatWith({{ $md->buyer_id }})" class="px-3 py-1 rounded-full bg-surface border border-line text-ink font-bold cursor-pointer">Chat Buyer</button>
+                                            @endif
+                                            @if($canTakeMatch && $takeQty >= 1)
+                                                <form action="{{ route('farmbridge.contribute') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
+                                                    @csrf
+                                                    <input type="hidden" name="_tab" value="smart_matching">
+                                                    <input type="hidden" name="demand_id" value="{{ $md->id }}">
+                                                    <input type="hidden" name="harvest_plan_id" value="{{ $hp->id }}">
+                                                    <input type="hidden" name="match_recommendation_id" value="{{ $rec->id }}">
+                                                    <input type="hidden" name="contributed_quantity" value="{{ $takeQty }}">
+                                                    <button type="submit" :disabled="loading" class="px-3.5 py-1 rounded-full bg-brand text-white font-bold cursor-pointer disabled:opacity-60">
+                                                        <span x-text="loading ? '...' : 'Supply {{ number_format($takeQty, 0, ',', '.') }} {{ $unit }}'"></span>
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        </div>
                                     </div>
                                 @endforeach
                             </div>
@@ -909,6 +997,16 @@
                             </tbody>
                         </table>
                     </div>
+                </section>
+
+                <!-- ========================================== -->
+                <!-- TAB 5B: CHAT ANTAR PETANI & PEMBELI        -->
+                <!-- ========================================== -->
+                <section x-show="activeTab === 'chat'" x-cloak
+                         x-transition:enter="transition ease-out duration-250"
+                         x-transition:enter-start="opacity-0 translate-y-2"
+                         x-transition:enter-end="opacity-100 translate-y-0">
+                    @include('partials.chat-panel')
                 </section>
 
                 <!-- ========================================== -->
@@ -981,16 +1079,16 @@
     <div x-show="contributeModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="contributeModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="contributeModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Supply Demand</h3><button type="button" @click="contributeModal = false" class="text-xl font-bold">&times;</button></div><template x-if="selectedDemand"><form action="{{ route('farmbridge.contribute') }}" method="POST" class="space-y-3.5" x-data="{ loading: false }" @submit="loading = true">@csrf<input type="hidden" name="demand_id" :value="selectedDemand.id"><div class="bg-ground p-3.5 rounded-2xl text-xs space-y-1"><div class="font-bold text-sm text-ink" x-text="selectedDemand.commodity.name"></div><div class="text-brand font-bold" x-text="'Rp ' + Number(selectedDemand.buyer_price).toLocaleString('id-ID') + '/' + selectedDemand.commodity.unit"></div></div>@if(isset($myHarvestPlans) && $myHarvestPlans->count() > 0)<div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Harvest Plan</label><select name="harvest_plan_id" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs bg-white"><option value="">Automatic</option>@foreach($myHarvestPlans as $hp)@if((float) $hp->available_quantity > 0)<option value="{{ $hp->id }}">{{ $hp->commodity->name ?? 'Commodity' }} ({{ number_format($hp->available_quantity, 0, ',', '.') }} {{ $hp->commodity->unit ?? 'kg' }})</option>@endif @endforeach</select></div>@endif<div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Quantity (<span x-text="selectedDemand.commodity.unit"></span>)</label><input type="number" name="contributed_quantity" x-model="contributeQty" min="1" :max="selectedDemand.required_quantity - selectedDemand.fulfilled_quantity" class="w-full px-4 py-2 rounded-xl border border-line font-bold text-sm" required></div><div class="p-3 bg-brand-soft rounded-2xl flex justify-between text-xs font-bold text-brand"><span>Estimated Payout</span><span x-text="'Rp ' + (Number(contributeQty || 0) * Number(selectedDemand.buyer_price)).toLocaleString('id-ID')"></span></div><div class="flex justify-end gap-2"><button type="button" @click="contributeModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Submit'"></span></button></div></form></template></div></div></div>
 
     <!-- MODAL 2: ADD PRODUCT -->
-    <div x-show="newListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newListingModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="newListingModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Add Product</h3><button type="button" @click="newListingModal = false" class="text-xl font-bold">&times;</button></div><form action="{{ route('farmbridge.create-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<div class="grid grid-cols-3 gap-2"><div class="col-span-2"><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Commodity</label><input type="text" name="commodity_name" list="commodity_suggestions" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Unit</label><input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Title</label><input type="text" name="title" placeholder="Fresh Red Chili" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Price</label><input type="number" name="price_per_unit" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Stock</label><input type="number" name="initial_quantity" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div></div><input type="text" name="grade" value="Grade A" placeholder="Grade" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><textarea name="description" rows="2" placeholder="Notes" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea><input type="file" name="image" accept="image/png,image/jpeg,image/webp" class="w-full text-xs"><div class="flex justify-end gap-2"><button type="button" @click="newListingModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></div></div></div>
+    <div x-show="newListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newListingModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="newListingModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Add Product</h3><button type="button" @click="newListingModal = false" class="text-xl font-bold">&times;</button></div><form action="{{ route('farmbridge.create-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<div class="grid grid-cols-3 gap-2"><div class="col-span-2"><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Commodity</label><input type="text" name="commodity_name" list="commodity_suggestions" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Unit</label><input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Title</label><input type="text" name="title" placeholder="Fresh Red Chili" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div class="grid grid-cols-2 gap-2"><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Price</label><input type="number" name="price_per_unit" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Stock</label><input type="number" name="initial_quantity" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div></div><textarea name="description" rows="2" placeholder="Notes" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea><input type="file" name="image" accept="image/png,image/jpeg,image/webp" class="w-full text-xs"><div class="flex justify-end gap-2"><button type="button" @click="newListingModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></div></div></div>
 
     <!-- MODAL 3: EDIT PRODUCT -->
-    <div x-show="editListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editListingModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="editListingModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Edit Product</h3><button type="button" @click="editListingModal = false" class="text-xl font-bold">&times;</button></div><template x-if="selectedListing" :key="selectedListing.id"><form action="{{ route('farmbridge.update-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<input type="hidden" name="listing_id" :value="selectedListing.id"><div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" :value="selectedListing.commodity ? selectedListing.commodity.name : ''" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" :value="selectedListing.commodity ? selectedListing.commodity.unit : 'kg'" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><input type="text" name="title" :value="selectedListing.title" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><div class="grid grid-cols-2 gap-2"><input type="number" name="price_per_unit" :value="selectedListing.price_per_unit" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedListing.available_quantity" min="0" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div class="grid grid-cols-2 gap-2"><input type="text" name="grade" :value="selectedListing.grade" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><select name="status" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs bg-white"><option value="active" :selected="selectedListing.status === 'active'">Active</option><option value="draft" :selected="selectedListing.status === 'draft'">Draft</option><option value="inactive" :selected="selectedListing.status === 'inactive'">Inactive</option><option value="sold_out" :selected="selectedListing.status === 'sold_out'">Sold Out</option></select></div><textarea name="description" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" :value="selectedListing.description || ''"></textarea><input type="file" name="image" accept="image/png,image/jpeg,image/webp" class="w-full text-xs"><div class="flex justify-end gap-2"><button type="button" @click="editListingModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></template></div></div></div>
+    <div x-show="editListingModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editListingModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="editListingModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Edit Product</h3><button type="button" @click="editListingModal = false" class="text-xl font-bold">&times;</button></div><template x-if="selectedListing" :key="selectedListing.id"><form action="{{ route('farmbridge.update-listing') }}" method="POST" enctype="multipart/form-data" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<input type="hidden" name="listing_id" :value="selectedListing.id"><div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" :value="selectedListing.commodity ? selectedListing.commodity.name : ''" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" :value="selectedListing.commodity ? selectedListing.commodity.unit : 'kg'" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><input type="text" name="title" :value="selectedListing.title" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><div class="grid grid-cols-2 gap-2"><input type="number" name="price_per_unit" :value="selectedListing.price_per_unit" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedListing.available_quantity" min="0" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><select name="status" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs bg-white"><option value="active" :selected="selectedListing.status === 'active'">Active</option><option value="draft" :selected="selectedListing.status === 'draft'">Draft</option><option value="inactive" :selected="selectedListing.status === 'inactive'">Inactive</option><option value="sold_out" :selected="selectedListing.status === 'sold_out'">Sold Out</option></select><textarea name="description" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" :value="selectedListing.description || ''"></textarea><input type="file" name="image" accept="image/png,image/jpeg,image/webp" class="w-full text-xs"><div class="flex justify-end gap-2"><button type="button" @click="editListingModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></template></div></div></div>
 
     <!-- MODAL 4: ADD HARVEST PLAN -->
-    <div x-show="newHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newHarvestPlanModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="newHarvestPlanModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Add Harvest Plan</h3><button type="button" @click="newHarvestPlanModal = false" class="text-xl font-bold">&times;</button></div><form action="{{ route('farmbridge.harvest-plans.store') }}" method="POST" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" placeholder="Commodity" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div class="grid grid-cols-2 gap-2"><input type="number" name="estimated_quantity" min="1" placeholder="Estimated Qty" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="date" name="estimated_harvest_date" value="{{ now()->addDays(5)->toDateString() }}" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><input type="text" name="grade" value="Grade A" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><textarea name="notes" rows="2" placeholder="Notes" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea><div class="flex justify-end gap-2"><button type="button" @click="newHarvestPlanModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></div></div></div>
+    <div x-show="newHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="newHarvestPlanModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="newHarvestPlanModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Add Harvest Plan</h3><button type="button" @click="newHarvestPlanModal = false" class="text-xl font-bold">&times;</button></div><form action="{{ route('farmbridge.harvest-plans.store') }}" method="POST" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" placeholder="Commodity" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div class="grid grid-cols-2 gap-2"><input type="number" name="estimated_quantity" min="1" placeholder="Estimated Qty" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="date" name="estimated_harvest_date" value="{{ now()->addDays(5)->toDateString() }}" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><input type="number" name="target_price" min="500" placeholder="Target Sell Price (Optional, Rp/unit)" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><textarea name="notes" rows="2" placeholder="Notes" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea><div class="flex justify-end gap-2"><button type="button" @click="newHarvestPlanModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></div></div></div>
 
     <!-- MODAL 5: EDIT HARVEST PLAN -->
-    <div x-show="editHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editHarvestPlanModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="editHarvestPlanModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Edit Harvest Plan</h3><button type="button" @click="editHarvestPlanModal = false" class="text-xl font-bold">&times;</button></div><template x-if="selectedHarvestPlan" :key="selectedHarvestPlan.id"><form action="{{ route('farmbridge.harvest-plans.update') }}" method="POST" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<input type="hidden" name="harvest_plan_id" :value="selectedHarvestPlan.id"><div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.name : ''" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.unit : 'kg'" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div class="grid grid-cols-2 gap-2"><input type="number" name="estimated_quantity" :value="selectedHarvestPlan.estimated_quantity" min="1" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedHarvestPlan.available_quantity" min="0" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div class="grid grid-cols-2 gap-2"><input type="date" name="estimated_harvest_date" :value="(selectedHarvestPlan.estimated_harvest_date || '').slice(0, 10)" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><select name="status" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs bg-white"><option value="published" :selected="selectedHarvestPlan.status === 'published'">PUBLISHED</option><option value="partially_allocated" :selected="selectedHarvestPlan.status === 'partially_allocated'">PARTIAL</option><option value="fully_allocated" :selected="selectedHarvestPlan.status === 'fully_allocated'">FULL</option><option value="harvested" :selected="selectedHarvestPlan.status === 'harvested'">HARVESTED</option><option value="draft" :selected="selectedHarvestPlan.status === 'draft'">DRAFT</option><option value="cancelled" :selected="selectedHarvestPlan.status === 'cancelled'">CANCELLED</option></select></div><input type="text" name="grade" :value="selectedHarvestPlan.grade" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><textarea name="notes" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" :value="selectedHarvestPlan.notes || ''"></textarea><div class="flex justify-end gap-2"><button type="button" @click="editHarvestPlanModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></template></div></div></div>
+    <div x-show="editHarvestPlanModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto"><div class="flex items-center justify-center min-h-screen px-4"><div @click="editHarvestPlanModal = false" class="fixed inset-0 bg-ink/40 backdrop-blur-xs"></div><div x-show="editHarvestPlanModal" x-transition class="relative bg-surface rounded-3xl border border-line shadow-2xl max-w-md w-full p-6"><div class="flex items-center justify-between mb-4"><h3 class="font-display font-extrabold text-base text-ink">Edit Harvest Plan</h3><button type="button" @click="editHarvestPlanModal = false" class="text-xl font-bold">&times;</button></div><template x-if="selectedHarvestPlan" :key="selectedHarvestPlan.id"><form action="{{ route('farmbridge.harvest-plans.update') }}" method="POST" class="space-y-3" x-data="{ loading: false }" @submit="loading = true">@csrf<input type="hidden" name="harvest_plan_id" :value="selectedHarvestPlan.id"><div class="grid grid-cols-3 gap-2"><div class="col-span-2"><input type="text" name="commodity_name" list="commodity_suggestions" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.name : ''" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div><input type="text" name="commodity_unit" :value="selectedHarvestPlan.commodity ? selectedHarvestPlan.commodity.unit : 'kg'" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></div></div><div class="grid grid-cols-2 gap-2"><input type="number" name="estimated_quantity" :value="selectedHarvestPlan.estimated_quantity" min="1" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><input type="number" name="available_quantity" :value="selectedHarvestPlan.available_quantity" min="0" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></div><div class="grid grid-cols-2 gap-2"><input type="date" name="estimated_harvest_date" :value="(selectedHarvestPlan.estimated_harvest_date || '').slice(0, 10)" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required><select name="status" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs bg-white"><option value="published" :selected="selectedHarvestPlan.status === 'published'">PUBLISHED</option><option value="partially_allocated" :selected="selectedHarvestPlan.status === 'partially_allocated'">PARTIAL</option><option value="fully_allocated" :selected="selectedHarvestPlan.status === 'fully_allocated'">FULL</option><option value="harvested" :selected="selectedHarvestPlan.status === 'harvested'">HARVESTED</option><option value="draft" :selected="selectedHarvestPlan.status === 'draft'">DRAFT</option><option value="cancelled" :selected="selectedHarvestPlan.status === 'cancelled'">CANCELLED</option></select></div><input type="number" name="target_price" min="500" :value="selectedHarvestPlan.target_price || ''" placeholder="Target Sell Price (Optional, Rp/unit)" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"><textarea name="notes" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" :value="selectedHarvestPlan.notes || ''"></textarea><div class="flex justify-end gap-2"><button type="button" @click="editHarvestPlanModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground">Cancel</button><button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand disabled:opacity-60"><span x-text="loading ? '...' : 'Save'"></span></button></div></form></template></div></div></div>
 
     <!-- MODAL 6: DELETE / CANCEL CONFIRMATION (No window.confirm) -->
     <div x-show="confirmModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
