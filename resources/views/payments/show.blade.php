@@ -14,7 +14,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kode Pembayaran — {{ $payment->payment_reference }} | FarmBridge</title>
+    <title>Kode Pembayaran — {{ $payment->payment_reference }} | SegaRia</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -157,7 +157,7 @@
 
                     @if($payment->payment_method === 'qris')
                         <div class="bg-white rounded-2xl p-4 w-56 h-56 mx-auto flex items-center justify-center shadow-inner">
-                            <img src="{{ $qrUrl }}" alt="QRIS FarmBridge {{ $payment->payment_reference }}" class="w-full h-full object-contain">
+                            <img src="{{ $qrUrl }}" alt="QRIS SegaRia {{ $payment->payment_reference }}" class="w-full h-full object-contain">
                         </div>
 
                         <a href="{{ $qrUrl }}"

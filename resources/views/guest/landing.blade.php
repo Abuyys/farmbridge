@@ -34,7 +34,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FarmBridge — Panen Segar, Harga Adil, Masa Depan Lebih Baik</title>
+    <title>SegaRia — Panen Segar, Harga Adil, Masa Depan Lebih Baik</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script>
         tailwind.config = {
@@ -219,7 +219,7 @@
 
     @include('partials.toast')
 
-    <!-- 1. Floating Pill Header (Logo + FarmBridge di Kiri, Masuk, Daftar & FAQ di Pojok Kanan) -->
+    <!-- 1. Floating Pill Header (Logo + SegaRia di Kiri, Masuk, Daftar & FAQ di Pojok Kanan) -->
     <div class="sticky top-4 z-40 px-4 sm:px-6 pointer-events-none">
         <header class="pointer-events-auto max-w-4xl mx-auto bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full px-4 sm:px-6 py-2.5 shadow-[0_10px_30px_rgba(15,23,42,0.08)]">
             <div class="flex items-center justify-between gap-2.5 sm:gap-3">
@@ -230,7 +230,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                         </svg>
                     </div>
-                    <span class="font-display font-extrabold text-base sm:text-lg tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
+                    <span class="font-display font-extrabold text-base sm:text-lg tracking-tight text-ink">Sega<span class="text-[#034433]">Ria</span></span>
                 </a>
 
                 <!-- Masuk, Daftar & FAQ di Pojok Kanan -->
@@ -617,7 +617,7 @@
         <!-- 5. Cara Kerja 2 Model Penjualan -->
         <section id="cara-kerja" class="space-y-4 scroll-mt-36 scroll-reveal">
             <div>
-                <h2 class="font-display font-extrabold text-xl text-ink">Cara Kerja 2 Model Pembelian di FarmBridge</h2>
+                <h2 class="font-display font-extrabold text-xl text-ink">Cara Kerja 2 Model Pembelian di SegaRia</h2>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
@@ -699,7 +699,7 @@
         <section class="bg-brand text-white rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5 shadow-sm scroll-reveal">
             <div class="space-y-1.5 max-w-2xl">
                 <span class="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
-                    Gabung Ekosistem FarmBridge
+                    Gabung Ekosistem SegaRia
                 </span>
                 <h2 class="font-display font-extrabold text-xl sm:text-2xl leading-snug">
                     Punya Usaha Kuliner, Restoran, atau Butuh Pasokan Rutin?
@@ -730,7 +730,7 @@
                     <div class="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" /></svg>
                     </div>
-                    <span class="font-display font-extrabold text-base text-ink">FarmBridge</span>
+                    <span class="font-display font-extrabold text-base text-ink">SegaRia</span>
                 </div>
                 <p class="leading-relaxed">
                     Platform yang menghubungkan petani lokal dengan pembeli rumah tangga, restoran, hotel, dan distributor pangan melalui pasokan langsung maupun kolektif yang transparan.
@@ -761,7 +761,7 @@
         </div>
         <div class="border-t border-line py-4 px-4 sm:px-6">
             <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-ink-muted">
-                <span>&copy; {{ date('Y') }} FarmBridge. Marketplace Hasil Panen Segar &amp; Pasokan Kolektif Petani.</span>
+                <span>&copy; {{ date('Y') }} SegaRia. Marketplace Hasil Panen Segar &amp; Pasokan Kolektif Petani.</span>
                 <span>Transaksi Dilindungi Sistem Escrow</span>
             </div>
         </div>
@@ -779,15 +779,15 @@
             </div>
             <div class="p-6 space-y-4 overflow-y-auto text-xs sm:text-sm text-ink-muted leading-relaxed">
                 <div>
-                    <p class="font-bold text-ink mb-1">1. Apa itu FarmBridge?</p>
-                    <p>FarmBridge adalah platform jual beli hasil panen langsung dari petani ke pembeli, baik pembelian eceran harian maupun partai besar secara kolektif.</p>
+                    <p class="font-bold text-ink mb-1">1. Apa itu SegaRia?</p>
+                    <p>SegaRia adalah platform jual beli hasil panen langsung dari petani ke pembeli, baik pembelian eceran harian maupun partai besar secara kolektif.</p>
                 </div>
                 <div>
                     <p class="font-bold text-ink mb-1">2. Bagaimana cara mulai membeli hasil panen?</p>
                     <p>Anda dapat melihat produk dan harga pasar di beranda. Untuk melakukan checkout atau membuka permintaan kolektif, silakan daftar atau masuk menggunakan akun Pembeli.</p>
                 </div>
                 <div>
-                    <p class="font-bold text-ink mb-1">3. Apakah pembayaran di FarmBridge aman?</p>
+                    <p class="font-bold text-ink mb-1">3. Apakah pembayaran di SegaRia aman?</p>
                     <p>Ya. Pembayaran menggunakan sistem Escrow sehingga dana pembeli baru dicairkan ke petani setelah pembeli mengonfirmasi barang sudah diterima.</p>
                 </div>
                 <div>

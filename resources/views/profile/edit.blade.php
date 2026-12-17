@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Profil &amp; Pengaturan Akun — FarmBridge</title>
+    <title>Profil &amp; Pengaturan Akun — SegaRia</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
@@ -53,7 +53,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                     </svg>
                 </div>
-                <span class="font-display text-lg font-extrabold tracking-tight">FarmBridge</span>
+                <span class="font-display text-lg font-extrabold tracking-tight">SegaRia</span>
             </a>
 
             <div class="flex items-center gap-2">

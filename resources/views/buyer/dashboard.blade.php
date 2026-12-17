@@ -1,5 +1,31 @@
 @php
-    $buyerBusinessName = $currentUser?->buyerProfile?->business_name ?: ($currentUser?->name ?? 'Buyer');
+    $buyerBusinessName = $currentUser?->buyerProfile?->business_name ?: ($currentUser?->name ?? 'Pembeli');
+
+    $fallbackProductImages = [
+        'cabai-merah-keriting' => 'uploads/products/prod-1797218436-PZ4Yqa.jpg',
+        'cabai' => 'uploads/products/prod-1797218436-PZ4Yqa.jpg',
+        'kentang-granola' => 'uploads/products/prod-1797218548-rj70CH.jpeg',
+        'kentang' => 'uploads/products/prod-1797218548-rj70CH.jpeg',
+        'bawang-merah-brebes' => 'uploads/products/prod-1797218594-pELFvy.jpg',
+        'bawang' => 'uploads/products/prod-1797218594-pELFvy.jpg',
+    ];
+
+    $resolveProductImg = function ($prod) use ($fallbackProductImages) {
+        if (!empty($prod->image_path)) {
+            return asset($prod->image_path);
+        }
+        $slug = strtolower((string) ($prod->commodity->slug ?? ''));
+        $name = strtolower((string) ($prod->commodity->name ?? $prod->title ?? ''));
+        if (isset($fallbackProductImages[$slug]) && file_exists(public_path($fallbackProductImages[$slug]))) {
+            return asset($fallbackProductImages[$slug]);
+        }
+        foreach ($fallbackProductImages as $key => $relPath) {
+            if (str_contains($name, $key) && file_exists(public_path($relPath))) {
+                return asset($relPath);
+            }
+        }
+        return '';
+    };
 
     $totalPayments = isset($myPayments) ? $myPayments->sum('amount') : 0;
     $totalRefunds = isset($myRefunds) ? $myRefunds->sum('amount') : 0;
@@ -52,6 +78,10 @@
     $openDemandsCount = isset($demands) ? $demands->filter(fn($d) => in_array($d->status, ['open', 'partially_fulfilled']) && !($d->deadline_at && $d->deadline_at->isPast()))->count() : 0;
     $smartMatchesCount = isset($smartMatches) ? $smartMatches->count() : 0;
     $hasActiveMarketFilters = !empty($filters['q']) || !empty($filters['commodity']) || (($filters['sort'] ?? 'latest') !== 'latest');
+    $explicitBuyerTab = request()->query('tab') ?: session('active_tab');
+    $buyerStartTab = ($explicitBuyerTab || $hasActiveMarketFilters) ? ($initialTab ?? 'marketplace') : 'home';
+    $buyerCity = $currentUser?->buyerProfile?->city ?: 'Indonesia';
+    $activeOrderCount = isset($myOrders) ? $myOrders->count() : 0;
 
     $sidebarPrices = collect();
     if (isset($priceReferences) && $priceReferences->count() > 0) {
@@ -78,7 +108,7 @@
             ->values();
     }
 
-    $productsMap = collect($products ?? [])->mapWithKeys(function ($prod) {
+    $productsMap = collect($products ?? [])->mapWithKeys(function ($prod) use ($resolveProductImg) {
         return [
             $prod->id => [
                 'id' => $prod->id,
@@ -86,7 +116,7 @@
                 'description' => $prod->description,
                 'price_per_unit' => (float) $prod->price_per_unit,
                 'available_quantity' => (float) $prod->available_quantity,
-                'image_url' => $prod->image_path ? asset($prod->image_path) : '',
+                'image_url' => $resolveProductImg($prod),
                 'commodity_name' => $prod->commodity?->name ?? '',
                 'unit' => $prod->commodity?->unit ?? 'kg',
                 'commodity' => [
@@ -102,11 +132,11 @@
     })->all();
 @endphp
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FarmBridge — Buyer</title>
+    <title>SegaRia — Pembeli</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script>
         tailwind.config = {
@@ -159,8 +189,7 @@
 </head>
 <body class="bg-ground text-ink font-body antialiased min-h-screen overflow-x-hidden"
       x-data="{
-          activeTab: '{{ $initialTab ?? session('active_tab', 'marketplace') }}',
-          mobileSidebarOpen: false,
+          activeTab: '{{ $buyerStartTab }}',
           avatarMenuOpen: false,
           selectedDemandView: null,
           showFilterBar: {{ (($filters['sort'] ?? 'latest') !== 'latest') ? 'true' : 'false' }},
@@ -177,8 +206,6 @@
           cartItems: [],
           deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'),
           deliveryNotes: '',
-          navPillTop: 14,
-          navPillHeight: 40,
           init() {
               if (window.FarmBridgeCartStorage) {
                   const checkedOutIds = @js(session('checked_out_product_ids', []));
@@ -187,28 +214,14 @@
                   }
                   this.cartItems = window.FarmBridgeCartStorage.syncWithCatalog(window.__FB_PRODUCTS || {});
               }
-              this.$nextTick(() => {
-                  this.updateNavPill(this.activeTab);
-                  if (document.fonts && document.fonts.ready) {
-                      document.fonts.ready.then(() => this.updateNavPill(this.activeTab));
-                  }
-              });
-              window.addEventListener('resize', () => this.updateNavPill(this.activeTab), { passive: true });
-          },
-          updateNavPill(tab) {
-              const el = this.$refs['nav_' + tab];
-              if (el) {
-                  this.navPillTop = el.offsetTop;
-                  this.navPillHeight = el.offsetHeight;
-              }
           },
           switchTab(tab) {
               if (tab === 'collective') {
                   this.selectedDemandView = null;
               }
               this.activeTab = tab;
-              this.mobileSidebarOpen = false;
-              this.$nextTick(() => this.updateNavPill(tab));
+              this.avatarMenuOpen = false;
+              window.scrollTo({ top: 0, behavior: 'smooth' });
           },
           openChatWith(partnerId) {
               if (!partnerId) return;
@@ -247,13 +260,13 @@
               const res = window.FarmBridgeCartStorage.addItem(p, qty || 1);
               this.cartItems = res.items;
               if (res.status === 'out_of_stock') {
-                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'error', message: p.title + ' is out of stock.' } }));
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'error', message: 'Stok ' + p.title + ' sedang habis.' } }));
               } else if (res.status === 'max_reached') {
-                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'warning', message: 'Maximum available stock reached for ' + p.title + '.' } }));
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'warning', message: 'Jumlah maksimal stok tersedia untuk ' + p.title + ' sudah tercapai.' } }));
               } else if (res.status === 'updated') {
-                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Updated quantity in cart: ' + p.title + ' (' + res.qty + ' ' + p.unit + ').' } }));
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Jumlah di keranjang diperbarui: ' + p.title + ' (' + res.qty + ' ' + p.unit + ').' } }));
               } else {
-                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Added to cart: ' + p.title + '.' } }));
+                  window.dispatchEvent(new CustomEvent('fb-toast', { detail: { type: 'success', message: 'Ditambahkan ke keranjang: ' + p.title + '.' } }));
               }
           },
           updateCartQty(productId, nextQty) {
@@ -288,7 +301,7 @@
                   if (!map[key]) {
                       map[key] = {
                           seller_id: item.seller_id || 0,
-                          seller_name: item.seller_name || 'Partner Farmer',
+                          seller_name: item.seller_name || 'Petani Mitra',
                           seller_city: item.seller_city || '',
                           items: []
                       };
@@ -310,7 +323,7 @@
                   if (!map[key]) {
                       map[key] = {
                           seller_id: item.seller_id || 0,
-                          seller_name: item.seller_name || 'Partner Farmer',
+                          seller_name: item.seller_name || 'Petani Mitra',
                           seller_city: item.seller_city || '',
                           items: []
                       };
@@ -336,294 +349,555 @@
           },
           get pageTitle() {
               const titles = {
+                  home: 'Beranda',
                   marketplace: 'Marketplace',
-                  collective: 'Collective',
-                  smart_matching: 'Match',
-                  prices: 'Prices',
-                  chat: 'Chat',
-                  my_activity: 'History'
+                  collective: 'Kolektif',
+                  smart_matching: 'Smart Match',
+                  prices: 'Harga PIHPS',
+                  chat: 'Chat Petani',
+                  my_activity: 'Riwayat & Escrow'
               };
-              return titles[this.activeTab] || 'Marketplace';
+              return titles[this.activeTab] || 'Beranda';
           }
       }"
-      @keydown.escape.window="closeAllModals(); avatarMenuOpen = false; mobileSidebarOpen = false">
+      @keydown.escape.window="closeAllModals(); avatarMenuOpen = false">
 
     @include('partials.toast')
 
-    <div class="min-h-screen flex">
-        <!-- Mobile Drawer Backdrop -->
-        <div x-show="mobileSidebarOpen" x-cloak @click="mobileSidebarOpen = false"
-             class="fixed inset-0 bg-ink/40 backdrop-blur-xs z-40 lg:hidden"></div>
+    <div class="min-h-screen flex flex-col">
 
-        <!-- Sidebar Tunggal Berlabel Teks + Ikon Heroicons Konsisten -->
-        <aside :class="mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
-               class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen supports-[height:100dvh]:h-[100dvh] w-64 max-w-[85vw] bg-surface border-r border-line/80 flex flex-col transition-transform duration-200 ease-out shrink-0">
-            <!-- Brand Header -->
-            <div class="h-16 px-5 border-b border-line/70 flex items-center justify-between gap-2 shrink-0">
-                <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-9 h-9 rounded-2xl bg-brand text-white flex items-center justify-center shadow-xs shrink-0">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                        </svg>
-                    </div>
-                    <span class="font-display font-extrabold text-lg tracking-tight text-ink truncate">Farm<span class="text-brand">Bridge</span></span>
-                </a>
-                <button type="button" @click="mobileSidebarOpen = false"
-                        class="lg:hidden p-1.5 rounded-xl text-ink-muted hover:text-ink hover:bg-ground cursor-pointer"
-                        aria-label="Close menu">
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                </button>
-            </div>
-
-            <!-- Menu Sidebar (1 Sumber Navigasi + Indikator Geser Smooth) -->
-            <nav aria-label="Main Menu" class="relative flex-1 overflow-y-auto p-3.5 space-y-1.5">
-                <!-- Sliding Active Indicator (#075C46) -->
-                <div class="absolute left-3.5 right-3.5 rounded-2xl bg-brand shadow-xs pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                     :style="`top: ${navPillTop}px; height: ${navPillHeight}px;`"></div>
-
-                <button type="button" x-ref="nav_marketplace" @click="switchTab('marketplace')"
-                        :class="activeTab === 'marketplace' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614" />
-                        </svg>
-                        <span class="truncate">Marketplace</span>
-                    </span>
-                </button>
-
-                <button type="button" x-ref="nav_collective" @click="switchTab('collective')"
-                        :class="activeTab === 'collective' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
-                        </svg>
-                        <span class="truncate">Collective</span>
-                    </span>
-                    @if($openDemandsCount > 0)
-                        <span :class="activeTab === 'collective' ? 'bg-white/20 text-white' : 'bg-brand-soft text-brand'"
-                              class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums transition-colors duration-200">{{ $openDemandsCount }}</span>
-                    @endif
-                </button>
-
-                <button type="button" x-ref="nav_smart_matching" @click="switchTab('smart_matching')"
-                        :class="activeTab === 'smart_matching' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
-                        </svg>
-                        <span class="truncate">Match</span>
-                    </span>
-                    @if($smartMatchesCount > 0)
-                        <span :class="activeTab === 'smart_matching' ? 'bg-white/20 text-white' : 'bg-violet-soft text-violet'"
-                              class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums transition-colors duration-200">{{ $smartMatchesCount }}</span>
-                    @endif
-                </button>
-
-                <button type="button" x-ref="nav_prices" @click="switchTab('prices')"
-                        :class="activeTab === 'prices' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
-                        </svg>
-                        <span class="truncate">Prices</span>
-                    </span>
-                </button>
-
-                <button type="button" x-ref="nav_chat" @click="switchTab('chat')"
-                        :class="activeTab === 'chat' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-                        </svg>
-                        <span class="truncate">Chat</span>
-                    </span>
-                    @if(($unreadChatCount ?? 0) > 0)
-                        <span :class="activeTab === 'chat' ? 'bg-white/20 text-white' : 'bg-brand text-white'"
-                              class="px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums transition-colors duration-200">{{ $unreadChatCount }}</span>
-                    @endif
-                </button>
-
-                <button type="button" x-ref="nav_my_activity" @click="switchTab('my_activity')"
-                        :class="activeTab === 'my_activity' ? 'text-white' : 'text-ink-muted hover:text-ink hover:bg-ground/80'"
-                        class="relative z-10 w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-colors duration-200 cursor-pointer active:scale-[0.98]">
-                    <span class="inline-flex items-center gap-3 min-w-0">
-                        <svg class="w-5 h-5 shrink-0 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span class="truncate">History</span>
-                    </span>
-                </button>
-            </nav>
-
-            <!-- Sidebar Bottom: Today's Prices Card & Profile -->
-            <div class="shrink-0 p-3.5 pt-2.5 border-t border-line/70 space-y-2.5 bg-surface">
-                <!-- Today's Prices Card -->
-                <button type="button" @click="switchTab('prices')"
-                        class="w-full text-left p-3 rounded-2xl bg-ground/80 hover:bg-brand-soft/60 border border-line/80 hover:border-brand/30 transition-colors cursor-pointer group">
-                    <div class="flex items-center justify-between gap-2 mb-2">
-                        <span class="text-[11px] font-extrabold text-ink uppercase tracking-wide">Today's Prices</span>
-                        <span class="text-[10px] font-bold text-brand group-hover:underline">Prices &rarr;</span>
-                    </div>
-
-                    @if($sidebarPrices->count() > 0)
-                        <div class="space-y-1.5">
-                            @foreach($sidebarPrices as $sp)
-                                <div class="flex items-center justify-between gap-2 text-[11px]">
-                                    <span class="text-ink-muted font-medium truncate">{{ $sp->name }}</span>
-                                    <span class="inline-flex items-center gap-1 font-bold text-ink tabular-nums shrink-0">
-                                        <span>Rp {{ number_format($sp->price, 0, ',', '.') }}/{{ $sp->unit }}</span>
-                                        @if($sp->trend === 'up')
-                                            <svg class="w-3 h-3 text-brand shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-label="Price up">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
-                                            </svg>
-                                        @elseif($sp->trend === 'down')
-                                            <svg class="w-3 h-3 text-coral shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-label="Price down">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-                                            </svg>
-                                        @endif
-                                    </span>
-                                </div>
-                            @endforeach
-                        </div>
-                    @else
-                        <p class="text-[11px] text-ink-muted">No price data yet</p>
-                    @endif
-                </button>
-
-                <!-- Profile Footer -->
-                <div class="relative" @click.outside="avatarMenuOpen = false">
-                    <div x-show="avatarMenuOpen" x-cloak x-transition
-                         class="absolute bottom-full left-0 right-0 mb-2 bg-surface rounded-2xl border border-line shadow-xl py-1.5 z-30">
-                        @if(Route::has('profile.edit'))
-                            <a href="{{ route('profile.edit') }}"
-                               class="px-3.5 py-2 text-xs font-semibold text-ink hover:bg-ground flex items-center gap-2.5 transition-colors">
-                                <svg class="w-4 h-4 text-ink-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+        <!-- Gojek-Style Top Emerald Header (Tanpa Sidebar) -->
+        <header class="sticky top-0 z-30 bg-brand text-white shadow-md">
+            <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-4">
+                <!-- Left: SegaRia Brand (Klik kembali ke Beranda) -->
+                <div class="flex items-center gap-2.5 min-w-0 shrink-0">
+                    <button type="button" @click="switchTab('home')"
+                            class="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none">
+                        <div class="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-2xl shadow-xs group-hover:scale-[1.02] transition-transform shrink-0">
+                            <span class="w-7 h-7 rounded-xl bg-brand text-white flex items-center justify-center shrink-0">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.1">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                                 </svg>
-                                <span>Business Profile</span>
-                            </a>
-                        @endif
-                        @if(Route::has('logout'))
-                            <form action="{{ route('logout') }}" method="POST">
-                                @csrf
-                                <button type="submit"
-                                        class="w-full px-3.5 py-2 text-xs font-bold text-coral hover:bg-coral-soft flex items-center gap-2.5 text-left transition-colors cursor-pointer">
-                                    <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
-                                    </svg>
-                                    <span>Log Out</span>
-                                </button>
-                            </form>
-                        @endif
-                    </div>
-
-                    <button type="button" @click="avatarMenuOpen = !avatarMenuOpen"
-                            class="w-full p-2.5 rounded-2xl bg-ground/60 hover:bg-ground border border-line/70 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
-                            aria-label="Account menu" :aria-expanded="avatarMenuOpen">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                            <div class="w-9 h-9 rounded-full bg-brand-soft border border-brand/20 text-brand flex items-center justify-center shrink-0">
-                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-                                </svg>
-                            </div>
-                            <div class="min-w-0">
-                                <div class="font-display font-bold text-xs text-ink truncate">{{ $buyerBusinessName }}</div>
-                                <div class="text-[11px] font-semibold text-ink-muted truncate">{{ ucfirst($currentUser?->role ?? 'buyer') }}</div>
-                            </div>
+                            </span>
+                            <span class="font-display font-extrabold text-base sm:text-lg tracking-tight leading-none text-ink">
+                                Sega<span class="text-[#034433]">Ria</span>
+                            </span>
                         </div>
-                        <svg class="w-4 h-4 text-ink-muted shrink-0 transition-transform duration-200" :class="avatarMenuOpen ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
+                        <div class="hidden sm:block min-w-0">
+                            <div class="text-xs font-bold text-white truncate max-w-[170px]">{{ $buyerBusinessName }}</div>
+                            <div class="text-[11px] font-medium text-emerald-100/90 truncate max-w-[170px]">{{ $buyerCity }}</div>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Center: Search Bar + Filter Icon -->
+                <div class="order-last md:order-none w-full md:w-auto md:flex-1 md:max-w-lg flex items-center gap-2 min-w-0">
+                    <form action="{{ route('farmbridge.index') }}" method="GET" class="flex-1 min-w-0 relative">
+                        <input type="hidden" name="tab" value="marketplace">
+                        @if(!empty($filters['commodity']))
+                            <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
+                        @endif
+                        @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
+                            <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
+                        @endif
+                        <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                        </svg>
+                        <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
+                               placeholder="Cari cabai, bawang, kentang, atau daerah petani..."
+                               class="w-full pl-10 pr-4 py-2 rounded-full bg-white text-ink border-0 text-xs placeholder:text-ink-muted shadow-xs focus:ring-2 focus:ring-emerald-200 transition-all">
+                    </form>
+                    <button type="button" @click="openFilterBar()"
+                            :class="showFilterBar && activeTab === 'marketplace' ? 'bg-white text-brand border-white' : 'bg-white/15 hover:bg-white/25 text-white border-white/25'"
+                            class="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                            aria-label="Tampilkan filter" title="Filter Katalog">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
                         </svg>
                     </button>
                 </div>
-            </div>
-        </aside>
 
-        <!-- Right Workspace -->
-        <div class="flex-1 min-w-0 flex flex-col">
+                <!-- Right: Keranjang, + Kolektif, Akun (Ikon Orang) -->
+                <div class="flex items-center gap-2 shrink-0 ml-auto md:ml-0">
+                    <button type="button" @click="cartModal = true"
+                            class="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold transition-colors cursor-pointer"
+                            aria-label="Keranjang">
+                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+                        </svg>
+                        <span class="hidden sm:inline">Keranjang</span>
+                        <span x-show="cartTypeCount > 0" x-cloak x-text="cartTypeCount"
+                              class="px-1.5 py-0.5 rounded-full text-[10px] bg-yellow-300 text-ink font-extrabold tabular-nums"></span>
+                    </button>
 
-            <!-- Top Bar: Left (Dynamic Title), Center (Search + Filter Icon), Right (Cart + Collective) -->
-            <header class="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-line/80 px-3 sm:px-6 py-3">
-                <div class="max-w-7xl mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 sm:gap-3">
-                    <!-- Left: Mobile Menu Button + Active Page Title -->
-                    <div class="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
-                        <button type="button" @click="mobileSidebarOpen = true"
-                                class="lg:hidden w-9 h-9 rounded-xl bg-ground border border-line text-ink flex items-center justify-center cursor-pointer shrink-0"
-                                aria-label="Open menu">
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                    <button type="button" @click="newDemandModal = true"
+                            class="inline-flex items-center justify-center gap-1 w-9 h-9 min-[400px]:w-auto min-[400px]:h-auto min-[400px]:px-3.5 min-[400px]:py-2 rounded-full bg-white hover:bg-emerald-50 text-brand text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
+                            aria-label="Buat Permintaan Kolektif">
+                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                        </svg>
+                        <span class="hide-under-400">Kolektif</span>
+                    </button>
+
+                    <!-- Profile Menu Dropdown (Person Icon) -->
+                    <div class="relative" @click.outside="avatarMenuOpen = false">
+                        <button type="button" @click="avatarMenuOpen = !avatarMenuOpen"
+                                class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                                aria-label="Menu akun" :aria-expanded="avatarMenuOpen">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
                             </svg>
                         </button>
-                        <h1 class="font-display font-extrabold text-base sm:text-xl text-ink tracking-tight truncate" x-text="pageTitle"></h1>
-                    </div>
 
-                    <!-- Center: Search Bar + Filter Icon Button -->
-                    <div class="order-last lg:order-none w-full lg:w-auto lg:flex-1 lg:max-w-md flex items-center gap-2 min-w-0">
-                        <form action="{{ route('farmbridge.index') }}" method="GET" class="flex-1 min-w-0 relative">
-                            <input type="hidden" name="tab" value="marketplace">
-                            @if(!empty($filters['commodity']))
-                                <input type="hidden" name="commodity" value="{{ $filters['commodity'] }}">
+                        <div x-show="avatarMenuOpen" x-cloak x-transition
+                             class="absolute right-0 top-full mt-2 w-56 bg-surface rounded-2xl border border-line shadow-xl py-2 z-40 text-ink">
+                            <div class="px-4 py-2 border-b border-line/70">
+                                <div class="font-display font-bold text-xs text-ink truncate">{{ $buyerBusinessName }}</div>
+                                <div class="text-[11px] font-semibold text-ink-muted">Akun Pembeli · {{ $buyerCity }}</div>
+                            </div>
+                            @if(Route::has('profile.edit'))
+                                <a href="{{ route('profile.edit') }}"
+                                   class="px-4 py-2.5 text-xs font-semibold text-ink hover:bg-ground flex items-center gap-2.5 transition-colors">
+                                    <svg class="w-4 h-4 text-ink-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                                    </svg>
+                                    <span>Profil Usaha</span>
+                                </a>
                             @endif
-                            @if(!empty($filters['sort']) && $filters['sort'] !== 'latest')
-                                <input type="hidden" name="sort" value="{{ $filters['sort'] }}">
+                            @if(Route::has('logout'))
+                                <form action="{{ route('logout') }}" method="POST">
+                                    @csrf
+                                    <button type="submit"
+                                            class="w-full px-4 py-2.5 text-xs font-bold text-coral hover:bg-coral-soft flex items-center gap-2.5 text-left transition-colors cursor-pointer">
+                                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
+                                        </svg>
+                                        <span>Keluar</span>
+                                    </button>
+                                </form>
                             @endif
-                            <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-                            </svg>
-                            <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
-                                   placeholder="Search commodities or regions..."
-                                   class="w-full pl-10 pr-4 py-2 rounded-full bg-ground border border-line/80 text-xs text-ink placeholder:text-ink-muted focus:bg-surface focus:ring-2 focus:ring-brand/25 focus:border-brand transition-all">
-                        </form>
-                        <button type="button" @click="openFilterBar()"
-                                :class="showFilterBar ? 'bg-brand text-white border-brand' : 'bg-ground hover:bg-brand-soft text-ink hover:text-brand border-line/80'"
-                                class="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                                aria-label="Toggle filters" title="Filter">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
-                            </svg>
-                        </button>
-                    </div>
-
-                    <!-- Right: Cart & + Collective -->
-                    <div class="flex items-center gap-2 shrink-0 ml-auto lg:ml-0">
-                        <button type="button" @click="cartModal = true"
-                                class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-ground hover:bg-brand-soft text-xs font-bold text-ink hover:text-brand border border-line/80 transition-colors cursor-pointer"
-                                aria-label="Cart">
-                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
-                            </svg>
-                            <span class="hidden sm:inline">Cart</span>
-                            <span x-show="cartTypeCount > 0" x-cloak x-text="cartTypeCount"
-                                  class="px-1.5 py-0.5 rounded-full text-[10px] bg-brand text-white font-bold tabular-nums"></span>
-                        </button>
-
-                        <button type="button" @click="newDemandModal = true"
-                                class="inline-flex items-center justify-center gap-1 w-9 h-9 min-[400px]:w-auto min-[400px]:h-auto min-[400px]:px-4 min-[400px]:py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold shadow-xs transition-colors cursor-pointer shrink-0"
-                                aria-label="Create Collective Demand">
-                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                            </svg>
-                            <span class="hide-under-400">Collective</span>
-                        </button>
+                        </div>
                     </div>
                 </div>
-            </header>
+            </div>
+        </header>
 
-            <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 space-y-5">
+        <!-- Main Workspace Container -->
+        <div class="flex-1 min-w-0 flex flex-col">
+            <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
 
                 @if($currentUser && !$currentUser->hasCompleteProfile())
-                    <div class="px-4 py-3 rounded-2xl bg-surface border border-line flex items-center justify-between gap-3 text-xs">
-                        <span class="font-semibold text-ink-muted">Delivery address is incomplete.</span>
-                        <a href="{{ route('profile.edit') }}" class="px-3 py-1 rounded-full bg-brand text-white font-bold">Complete Profile</a>
+                    <div class="px-4 py-3 rounded-2xl bg-surface border border-line flex flex-wrap items-center justify-between gap-3 text-xs shadow-2xs">
+                        <span class="font-semibold text-ink-muted">Alamat pengiriman usaha Anda belum lengkap. Lengkapi agar proses checkout lebih cepat.</span>
+                        <a href="{{ route('profile.edit') }}" class="px-3.5 py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white font-bold transition-colors">Lengkapi Profil</a>
                     </div>
                 @endif
+
+                <!-- ========================================================= -->
+                <!-- BERANDA PEMBELA (GOJEK STYLE - BANYAK IKON WARNA WARNI)     -->
+                <!-- ========================================================= -->
+                <section x-show="activeTab === 'home'"
+                         x-transition:enter="transition ease-out duration-250"
+                         x-transition:enter-start="opacity-0 translate-y-2"
+                         x-transition:enter-end="opacity-100 translate-y-0"
+                         class="space-y-6">
+
+                    <!-- Row 1: Bento Wallet Biru Laut + Grid Menu Warna-Warni -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+                        <!-- Left: Wallet & Escrow Card (Biru Laut) -->
+                        <div class="lg:col-span-4 bg-gradient-to-br from-wallet via-[#0369A1] to-[#0C4A6E] rounded-3xl p-5 sm:p-6 text-white shadow-md flex flex-col justify-between relative overflow-hidden">
+                            <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/10 pointer-events-none"></div>
+                            <div class="relative z-10">
+                                <div class="flex items-center justify-between gap-2 mb-3">
+                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-300"></span>
+                                        Escrow SegaRia
+                                    </span>
+                                    <span class="text-[11px] font-semibold text-sky-100">Dana Terlindungi</span>
+                                </div>
+                                <div class="text-xs text-sky-100">Total Transaksi Escrow</div>
+                                <div class="font-display font-extrabold text-2xl sm:text-3xl tracking-tight tabular-nums mt-0.5">
+                                    Rp {{ number_format($totalPayments, 0, ',', '.') }}
+                                </div>
+
+                                <div class="grid grid-cols-2 gap-2.5 mt-4 pt-3.5 border-t border-white/15 text-xs">
+                                    <div>
+                                        <div class="text-[11px] text-sky-100/85">Auto-Refund</div>
+                                        <div class="font-bold tabular-nums mt-0.5">Rp {{ number_format($totalRefunds, 0, ',', '.') }}</div>
+                                    </div>
+                                    <div>
+                                        <div class="text-[11px] text-sky-100/85">Total Pesanan</div>
+                                        <div class="font-bold tabular-nums mt-0.5">{{ $activeOrderCount }} Transaksi</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="relative z-10 grid grid-cols-3 gap-2 mt-5">
+                                <button type="button" @click="newDemandModal = true"
+                                        class="py-2 px-2 rounded-2xl bg-white hover:bg-sky-50 text-wallet font-bold text-[11px] text-center shadow-xs transition-colors cursor-pointer">
+                                    + Kolektif
+                                </button>
+                                <button type="button" @click="switchTab('my_activity')"
+                                        class="py-2 px-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
+                                    Riwayat
+                                </button>
+                                <button type="button" @click="switchTab('prices')"
+                                        class="py-2 px-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
+                                    Cek Harga
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Right: Panel Ikon Layanan Warna-Warni ala Gojek -->
+                        <div class="lg:col-span-8 bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+                            <div class="flex items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h2 class="font-display font-extrabold text-base sm:text-lg text-ink">Layanan Utama SegaRia</h2>
+                                    <p class="text-xs text-ink-muted">Pilih fitur belanja, urun pasok kolektif, atau cek harga pasar</p>
+                                </div>
+                                <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-soft text-brand text-[11px] font-bold">
+                                    {{ $products->count() }} Produk Siap Panen
+                                </span>
+                            </div>
+
+                            <div class="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-5 gap-2.5 sm:gap-3">
+                                <!-- 1. Belanja Panen -->
+                                <button type="button" @click="switchTab('marketplace')"
+                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Belanja Panen</span>
+                                </button>
+
+                                <!-- 2. Urun Pasok / Kolektif -->
+                                <button type="button" @click="switchTab('collective')"
+                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    @if($openDemandsCount > 0)
+                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $openDemandsCount }}</span>
+                                    @endif
+                                    <div class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-700 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Urun Pasok</span>
+                                </button>
+
+                                <!-- 3. Smart Match -->
+                                <button type="button" @click="switchTab('smart_matching')"
+                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    @if($smartMatchesCount > 0)
+                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $smartMatchesCount }}</span>
+                                    @endif
+                                    <div class="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Smart Match</span>
+                                </button>
+
+                                <!-- 4. Harga PIHPS -->
+                                <button type="button" @click="switchTab('prices')"
+                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-[#FEF3C7] text-[#B45309] group-hover:bg-[#D97706] group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Harga PIHPS</span>
+                                </button>
+
+                                <!-- 5. Chat Petani -->
+                                <button type="button" @click="switchTab('chat')"
+                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    @if(($unreadChatCount ?? 0) > 0)
+                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $unreadChatCount }}</span>
+                                    @endif
+                                    <div class="w-12 h-12 rounded-2xl bg-teal-100 text-teal-700 group-hover:bg-teal-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Chat Petani</span>
+                                </button>
+
+                                <!-- 6. Keranjang Belanja -->
+                                <button type="button" @click="cartModal = true"
+                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <span x-show="cartTypeCount > 0" x-cloak x-text="cartTypeCount"
+                                          class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs"></span>
+                                    <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Keranjang</span>
+                                </button>
+
+                                <!-- 7. Lacak Kiriman -->
+                                <button type="button" @click="switchTab('my_activity')"
+                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Lacak Kiriman</span>
+                                </button>
+
+                                <!-- 8. Buat Kolektif -->
+                                <button type="button" @click="newDemandModal = true"
+                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-lime-100 text-lime-700 group-hover:bg-lime-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Buat Kolektif</span>
+                                </button>
+
+                                <!-- 9. Riwayat & Escrow -->
+                                <button type="button" @click="switchTab('my_activity')"
+                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-orange-100 text-orange-700 group-hover:bg-orange-500 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Riwayat &amp; Akad</span>
+                                </button>
+
+                                <!-- 10. Profil Usaha -->
+                                <a href="{{ route('profile.edit') }}"
+                                   class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-12 h-12 rounded-2xl bg-cyan-100 text-cyan-700 group-hover:bg-cyan-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                                        </svg>
+                                    </div>
+                                    <span class="text-xs font-bold text-ink leading-tight">Profil Usaha</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Row 2: Notifikasi Pengiriman / Progres Kolektif (Jika Ada) -->
+                    @if($shippedDirectItem || $highlightDemand)
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            @if($shippedDirectItem && $shippedDirectOrder)
+                                <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                                    <div class="flex items-start gap-3 min-w-0">
+                                        <div class="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25" />
+                                            </svg>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="text-[11px] font-bold text-indigo-700 uppercase tracking-wide">Pesanan Dalam Pengiriman</div>
+                                            <div class="font-display font-bold text-sm text-ink truncate">{{ $shippedDirectItem->product?->title ?? 'Produk Panen' }} ({{ number_format($shippedDirectItem->quantity, 0, ',', '.') }} {{ $shippedDirectItem->product?->commodity?->unit ?? 'kg' }})</div>
+                                            <div class="text-xs text-ink-muted">Konfirmasi jika barang sudah tiba agar dana cair ke petani.</div>
+                                        </div>
+                                    </div>
+                                    <button type="button" @click="switchTab('my_activity')"
+                                            class="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 transition-colors cursor-pointer">
+                                        Lacak &amp; Konfirmasi
+                                    </button>
+                                </div>
+                            @endif
+
+                            @if($highlightDemand)
+                                <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                                    <div class="min-w-0 flex-1 space-y-2">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-[11px] font-bold text-sky-700 uppercase tracking-wide">Permintaan Kolektif Aktif</span>
+                                            <span class="text-[11px] font-bold text-ink tabular-nums">{{ $highlightPercent }}%</span>
+                                        </div>
+                                        <div class="font-display font-bold text-sm text-ink truncate">
+                                            {{ $highlightDemand->commodity?->name ?? 'Komoditas' }} · {{ number_format($highlightDemand->fulfilled_quantity, 0, ',', '.') }} / {{ number_format($highlightDemand->required_quantity, 0, ',', '.') }} {{ $highlightDemand->commodity?->unit ?? 'kg' }}
+                                        </div>
+                                        <div class="w-full h-2 rounded-full bg-ground overflow-hidden">
+                                            <div class="h-full rounded-full bg-gradient-to-r from-brand to-brand-bright" style="width: {{ $highlightPercent }}%"></div>
+                                        </div>
+                                    </div>
+                                    <button type="button" @click="switchTab('collective')"
+                                            class="px-4 py-2 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-xs font-bold shrink-0 transition-colors cursor-pointer">
+                                        Lihat Kolektif
+                                    </button>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
+                    <!-- Row 3: Banner Promosi Panen Segar -->
+                    <div class="rounded-3xl bg-gradient-to-r from-brand via-[#0A6B52] to-emerald-700 p-5 sm:p-7 text-white shadow-sm relative overflow-hidden">
+                        <div class="absolute right-0 bottom-0 w-52 h-52 rounded-full bg-white/10 translate-x-12 translate-y-12 pointer-events-none"></div>
+                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div class="space-y-1.5 max-w-2xl">
+                                <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-[11px] font-bold tracking-wide uppercase">
+                                    Panen Langsung dari Kebun Mitra
+                                </span>
+                                <h2 class="font-display font-extrabold text-xl sm:text-2xl leading-snug">
+                                    Pasokan Segar Harian &amp; Partai Besar Lebih Mudah di SegaRia
+                                </h2>
+                                <p class="text-xs sm:text-sm text-emerald-50/90">
+                                    Belanja langsung dari petani terpercaya, pantau harga PIHPS harian, atau kumpulkan pasokan dari beberapa kebun sekaligus lewat Kolektif Order.
+                                </p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                                <button type="button" @click="switchTab('marketplace')"
+                                        class="px-5 py-2.5 rounded-full bg-white hover:bg-emerald-50 text-brand font-extrabold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer">
+                                    Mulai Belanja &rarr;
+                                </button>
+                                <button type="button" @click="switchTab('collective')"
+                                        class="px-4 py-2.5 rounded-full border border-white/35 hover:bg-white/15 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer">
+                                    Buka Kolektif
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Row 4: Etalase Panen Pilihan di Beranda -->
+                    <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <h3 class="font-display font-extrabold text-base sm:text-lg text-ink">Panen Segar Pilihan</h3>
+                                <p class="text-xs text-ink-muted">Langsung dari petani mitra dengan harga wajar</p>
+                            </div>
+                            <button type="button" @click="switchTab('marketplace')"
+                                    class="px-3.5 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-xs font-bold transition-colors cursor-pointer shrink-0">
+                                Semua Katalog &rarr;
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                            @forelse($products->take(6) as $prod)
+                                @php $imgUrl = $resolveProductImg($prod); @endphp
+                                <div class="group bg-ground/40 hover:bg-surface rounded-2xl border border-line/80 overflow-hidden flex flex-col hover:shadow-md transition-all duration-200">
+                                    <button type="button" @click="openProductDetail({{ $prod->id }})"
+                                            class="relative w-full aspect-[4/3] bg-ground overflow-hidden text-left cursor-pointer block focus:outline-none">
+                                        @if($imgUrl !== '')
+                                            <img src="{{ $imgUrl }}" alt="{{ $prod->title }}"
+                                                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                        @else
+                                            <div class="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-brand-soft/60 to-ground text-brand/60">
+                                                <svg class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+                                                </svg>
+                                                <span class="text-[11px] font-semibold text-ink-muted">{{ $prod->commodity->name }}</span>
+                                            </div>
+                                        @endif
+                                        <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/95 text-brand text-[10px] font-bold shadow-xs">
+                                            {{ $prod->commodity->name }}
+                                        </span>
+                                    </button>
+                                    <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+                                        <div>
+                                            <button type="button" @click="openProductDetail({{ $prod->id }})"
+                                                    class="text-left w-full font-display font-bold text-sm text-ink hover:text-brand line-clamp-1 cursor-pointer transition-colors">
+                                                {{ $prod->title }}
+                                            </button>
+                                            <div class="text-xs text-ink-muted mt-0.5 truncate">
+                                                {{ $prod->farmer?->farmerProfile?->farm_name ?: $prod->farmer->name }}
+                                                @if($prod->farmer?->farmerProfile?->city) · {{ $prod->farmer->farmerProfile->city }} @endif
+                                            </div>
+                                            <div class="flex items-center justify-between gap-2 mt-2.5">
+                                                <span class="font-display font-extrabold text-base text-brand tabular-nums">
+                                                    Rp {{ number_format($prod->price_per_unit, 0, ',', '.') }}<span class="text-xs font-medium text-ink-muted">/{{ $prod->commodity->unit }}</span>
+                                                </span>
+                                                <span class="text-xs font-semibold text-ink-muted tabular-nums">{{ number_format($prod->available_quantity, 0, ',', '.') }} {{ $prod->commodity->unit }}</span>
+                                            </div>
+                                        </div>
+                                        <div class="flex items-center gap-2">
+                                            <button type="button" @click.stop="addToCart({{ $prod->id }}, 1)"
+                                                    class="px-3 py-2 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-xs font-bold transition-colors cursor-pointer shrink-0">+ Keranjang</button>
+                                            <button type="button" @click.stop="openBuyProduct({{ $prod->id }})"
+                                                    class="flex-1 py-2 px-3 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold transition-colors cursor-pointer text-center">Beli Langsung</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            @empty
+                                <div class="col-span-full py-8 text-center text-xs text-ink-muted">Belum ada produk panen tersedia saat ini.</div>
+                            @endforelse
+                        </div>
+                    </div>
+
+                    <!-- Row 5: Cuplikan Harga Acuan Pasar Hari Ini + Panduan Singkat -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+                        <div class="lg:col-span-7 bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="font-display font-extrabold text-base text-ink">Harga Acuan Pasar Hari Ini</h3>
+                                    <p class="text-xs text-ink-muted">Referensi harga komoditas PIHPS</p>
+                                </div>
+                                <button type="button" @click="switchTab('prices')" class="text-xs font-bold text-brand hover:underline cursor-pointer">
+                                    Lihat Semua &rarr;
+                                </button>
+                            </div>
+                            @if($sidebarPrices->count() > 0)
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    @foreach($sidebarPrices as $sp)
+                                        <button type="button" @click="switchTab('prices')"
+                                                class="text-left p-3.5 rounded-2xl bg-ground/70 hover:bg-brand-soft/60 border border-line/80 transition-colors cursor-pointer">
+                                            <div class="text-xs font-bold text-ink truncate">{{ $sp->name }}</div>
+                                            <div class="font-display font-extrabold text-base text-brand tabular-nums mt-1">
+                                                Rp {{ number_format($sp->price, 0, ',', '.') }}<span class="text-[11px] font-medium text-ink-muted">/{{ $sp->unit }}</span>
+                                            </div>
+                                        </button>
+                                    @endforeach
+                                </div>
+                            @else
+                                <p class="text-xs text-ink-muted py-4">Belum ada data harga pasar hari ini.</p>
+                            @endif
+                        </div>
+
+                        <div class="lg:col-span-5 bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-3">
+                            <div>
+                                <h3 class="font-display font-extrabold text-base text-ink">Jaminan Transaksi SegaRia</h3>
+                                <p class="text-xs text-ink-muted mt-0.5">Belanja aman dengan perlindungan sistem escrow</p>
+                            </div>
+                            <ul class="space-y-2 text-xs text-ink-muted">
+                                <li class="flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center shrink-0">1</span><span>Dana ditahan aman hingga barang Anda terima</span></li>
+                                <li class="flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-sky-100 text-sky-700 font-bold flex items-center justify-center shrink-0">2</span><span>Auto-refund bila kuota kolektif tidak penuh</span></li>
+                                <li class="flex items-center gap-2"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#B45309] font-bold flex items-center justify-center shrink-0">3</span><span>Negosiasi &amp; pantau kiriman langsung lewat Chat</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ========================================================= -->
+                <!-- SUB-PAGE BAR (TAMPIL SAAT MENINGGALKAN BERANDA)          -->
+                <!-- ========================================================= -->
+                <div x-show="activeTab !== 'home'" x-cloak
+                     x-transition:enter="transition ease-out duration-200"
+                     x-transition:enter-start="opacity-0 -translate-y-1"
+                     x-transition:enter-end="opacity-100 translate-y-0"
+                     class="bg-surface rounded-2xl border border-line/80 px-3 sm:px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <button type="button" @click="switchTab('home')"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-xs font-bold transition-colors cursor-pointer shrink-0">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
+                            </svg>
+                            <span>Beranda</span>
+                        </button>
+                        <span class="text-line">/</span>
+                        <h1 class="font-display font-extrabold text-sm sm:text-base text-ink truncate" x-text="pageTitle"></h1>
+                    </div>
+
+                    <!-- Quick Menu Switcher Pills -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+                        <button type="button" @click="switchTab('marketplace')" :class="activeTab === 'marketplace' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Marketplace</button>
+                        <button type="button" @click="switchTab('collective')" :class="activeTab === 'collective' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Kolektif</button>
+                        <button type="button" @click="switchTab('smart_matching')" :class="activeTab === 'smart_matching' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Smart Match</button>
+                        <button type="button" @click="switchTab('prices')" :class="activeTab === 'prices' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Harga</button>
+                        <button type="button" @click="switchTab('chat')" :class="activeTab === 'chat' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Chat</button>
+                        <button type="button" @click="switchTab('my_activity')" :class="activeTab === 'my_activity' ? 'bg-brand text-white border-brand' : 'bg-ground text-ink-muted hover:text-ink border-line/70'" class="px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-colors cursor-pointer shrink-0">Riwayat</button>
+                    </div>
+                </div>
 
                 <!-- ========================================== -->
                 <!-- TAB 1: MARKETPLACE (LANGSUNG KATALOG)      -->
@@ -635,7 +909,7 @@
                          class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
                     <div class="space-y-3">
                         <div class="flex items-center justify-between gap-2">
-                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Catalog</h2>
+                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Katalog</h2>
                             @if($hasActiveMarketFilters)
                                 <a href="{{ route('farmbridge.index', ['tab' => 'marketplace']) }}"
                                    class="px-3 py-1 rounded-full bg-brand-soft text-brand text-xs font-bold whitespace-nowrap">Reset</a>
@@ -646,7 +920,7 @@
                         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                             <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors shrink-0 {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
-                                All
+                                Semua
                             </a>
                             @foreach($commodities as $c)
                                 @php $isSelectedComm = (string)($filters['commodity'] ?? '') === (string)$c->id; @endphp
@@ -664,28 +938,29 @@
                         <input type="hidden" name="tab" value="marketplace">
                         <input type="hidden" name="q" value="{{ $filters['q'] ?? '' }}">
                         <select name="commodity" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs text-ink">
-                            <option value="">All Commodities</option>
+                            <option value="">Semua Komoditas</option>
                             @foreach($commodities as $c)
                                 <option value="{{ $c->id }}" {{ (string)($filters['commodity'] ?? '') === (string)$c->id ? 'selected' : '' }}>{{ $c->name }}</option>
                             @endforeach
                         </select>
                         <select name="sort" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs text-ink">
-                            <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Latest</option>
-                            <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Lowest Price</option>
-                            <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Highest Price</option>
+                            <option value="latest" {{ ($filters['sort'] ?? 'latest') === 'latest' ? 'selected' : '' }}>Terbaru</option>
+                            <option value="price_asc" {{ ($filters['sort'] ?? '') === 'price_asc' ? 'selected' : '' }}>Harga Termurah</option>
+                            <option value="price_desc" {{ ($filters['sort'] ?? '') === 'price_desc' ? 'selected' : '' }}>Harga Termahal</option>
                         </select>
-                        <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Apply</button>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Terapkan</button>
                     </form>
 
                     <!-- Product Catalog Grid (4:3 Image Ratio) -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         @forelse($products as $prod)
+                            @php $prodImg = $resolveProductImg($prod); @endphp
                             <article class="group min-w-0 rounded-2xl border border-line/80 bg-surface overflow-hidden flex flex-col hover:border-brand/40 hover:shadow-sm transition-all">
                                 <button type="button"
                                         @click="openProductDetail({{ $prod->id }})"
                                         class="relative w-full aspect-[4/3] bg-ground overflow-hidden block text-left cursor-pointer focus:outline-none">
-                                    @if($prod->image_path)
-                                        <img src="{{ asset($prod->image_path) }}" alt="{{ $prod->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                    @if($prodImg)
+                                        <img src="{{ $prodImg }}" alt="{{ $prod->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                                     @else
                                         <div class="w-full h-full bg-gradient-to-br from-brand-soft via-emerald-50 to-wallet-soft flex flex-col items-center justify-center text-brand">
                                             <svg class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
@@ -713,18 +988,18 @@
                                             Rp {{ number_format($prod->price_per_unit, 0, ',', '.') }}<span class="text-xs font-normal text-ink-muted">/{{ $prod->commodity->unit }}</span>
                                         </div>
                                         @if($prod->available_quantity <= 0)
-                                            <button type="button" disabled @click.stop class="w-full py-2 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Sold Out</button>
+                                            <button type="button" disabled @click.stop class="w-full py-2 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Habis</button>
                                         @else
                                             <div class="grid grid-cols-2 gap-2">
                                                 <button type="button"
                                                         @click.stop="addToCart({{ $prod->id }}, 1)"
                                                         class="w-full py-2 px-2 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand transition-colors cursor-pointer active:scale-[0.98]">
-                                                    + Cart
+                                                    + Keranjang
                                                 </button>
                                                 <button type="button"
                                                         @click.stop="openBuyProduct({{ $prod->id }})"
                                                         class="w-full py-2 px-2 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors cursor-pointer active:scale-[0.98]">
-                                                    Buy Now
+                                                    Beli Langsung
                                                 </button>
                                             </div>
                                         @endif
@@ -733,9 +1008,9 @@
                             </article>
                         @empty
                             <div class="sm:col-span-2 lg:col-span-3 py-12 text-center space-y-2">
-                                <p class="text-xs font-semibold text-ink-muted">No matching products found.</p>
+                                <p class="text-xs font-semibold text-ink-muted">Tidak ada produk yang cocok.</p>
                                 @if($hasActiveMarketFilters)
-                                    <a href="{{ route('farmbridge.index', ['tab' => 'marketplace']) }}" class="inline-block px-4 py-1.5 rounded-full bg-brand text-white text-xs font-bold">Reset Filters</a>
+                                    <a href="{{ route('farmbridge.index', ['tab' => 'marketplace']) }}" class="inline-block px-4 py-1.5 rounded-full bg-brand text-white text-xs font-bold">Reset Filter</a>
                                 @endif
                             </div>
                         @endforelse
@@ -756,14 +1031,14 @@
                         <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div class="flex items-center gap-2 min-w-0">
-                                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-soft text-brand shrink-0">Collective Progress</span>
+                                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-soft text-brand shrink-0">Progres Kolektif</span>
                                     <h3 class="font-display font-bold text-sm sm:text-base text-ink truncate">
-                                        {{ $highlightDemand->commodity->name ?? 'Commodity' }}
+                                        {{ $highlightDemand->commodity->name ?? 'Komoditas' }}
                                     </h3>
                                 </div>
                                 <button type="button" @click="selectedDemandView = {{ $highlightDemand->id }}"
                                         class="text-xs font-bold text-brand hover:underline cursor-pointer shrink-0">
-                                    View Details &rarr;
+                                    Lihat Detail &rarr;
                                 </button>
                             </div>
 
@@ -773,13 +1048,13 @@
 
                             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums">
                                 <span>
-                                    Collected <strong class="text-ink">{{ number_format($highlightDemand->fulfilled_quantity, 0, ',', '.') }}</strong>
-                                    of target <strong class="text-ink">{{ number_format($highlightDemand->required_quantity, 0, ',', '.') }} {{ $highlightDemand->commodity->unit ?? 'kg' }}</strong>
+                                    Terkumpul <strong class="text-ink">{{ number_format($highlightDemand->fulfilled_quantity, 0, ',', '.') }}</strong>
+                                    dari target <strong class="text-ink">{{ number_format($highlightDemand->required_quantity, 0, ',', '.') }} {{ $highlightDemand->commodity->unit ?? 'kg' }}</strong>
                                     (<strong class="text-brand">{{ $highlightPercent }}%</strong>)
                                 </span>
                                 @if($highlightDaysLeft !== null)
                                     <span class="font-semibold {{ $highlightDaysLeft < 0 ? 'text-coral' : ($highlightDaysLeft <= 2 ? 'text-amber' : 'text-ink-muted') }}">
-                                        {{ $highlightDaysLeft < 0 ? 'Deadline ended' : ($highlightDaysLeft === 0 ? 'Time left: Today' : 'Time left: ' . $highlightDaysLeft . ' days left') }}
+                                        {{ $highlightDaysLeft < 0 ? 'Batas waktu berakhir' : ($highlightDaysLeft === 0 ? 'Sisa waktu: Hari ini' : 'Sisa waktu: ' . $highlightDaysLeft . ' hari lagi') }}
                                     </span>
                                 @endif
                             </div>
@@ -788,10 +1063,10 @@
 
                     <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-5">
                         <div class="flex items-center justify-between gap-3">
-                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Collective Demands</h2>
+                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Permintaan Kolektif</h2>
                             <button type="button" @click="newDemandModal = true"
                                     class="px-4 py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer">
-                                + Create
+                                + Buat
                             </button>
                         </div>
 
@@ -799,17 +1074,17 @@
                         <div x-show="selectedDemandView === null" class="space-y-4">
                             <form action="{{ route('farmbridge.index') }}" method="GET" class="p-3 rounded-2xl bg-ground grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center">
                                 <input type="hidden" name="tab" value="collective">
-                                <input type="text" name="cq" value="{{ $filters['cq'] ?? '' }}" placeholder="Search commodity or city..." class="lg:col-span-2 px-3.5 py-2 rounded-xl border border-line bg-surface text-xs">
+                                <input type="text" name="cq" value="{{ $filters['cq'] ?? '' }}" placeholder="Cari komoditas atau kota..." class="lg:col-span-2 px-3.5 py-2 rounded-xl border border-line bg-surface text-xs">
                                 <select name="c_commodity" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs">
-                                    <option value="">Commodity</option>
+                                    <option value="">Komoditas</option>
                                     @foreach($commodities as $c)<option value="{{ $c->id }}" {{ (string)($filters['c_commodity'] ?? '') === (string)$c->id ? 'selected' : '' }}>{{ $c->name }}</option>@endforeach
                                 </select>
                                 <select name="c_status" class="px-3 py-2 rounded-xl border border-line bg-surface text-xs">
                                     <option value="">Status</option>
-                                    <option value="open" {{ ($filters['c_status'] ?? '') === 'open' ? 'selected' : '' }}>Open</option>
-                                    <option value="partially_fulfilled" {{ ($filters['c_status'] ?? '') === 'partially_fulfilled' ? 'selected' : '' }}>Partial</option>
-                                    <option value="fulfilled" {{ ($filters['c_status'] ?? '') === 'fulfilled' ? 'selected' : '' }}>Fulfilled</option>
-                                    <option value="expired" {{ ($filters['c_status'] ?? '') === 'expired' ? 'selected' : '' }}>Expired</option>
+                                    <option value="open" {{ ($filters['c_status'] ?? '') === 'open' ? 'selected' : '' }}>Terbuka</option>
+                                    <option value="partially_fulfilled" {{ ($filters['c_status'] ?? '') === 'partially_fulfilled' ? 'selected' : '' }}>Sebagian</option>
+                                    <option value="fulfilled" {{ ($filters['c_status'] ?? '') === 'fulfilled' ? 'selected' : '' }}>Terpenuhi</option>
+                                    <option value="expired" {{ ($filters['c_status'] ?? '') === 'expired' ? 'selected' : '' }}>Berakhir</option>
                                 </select>
                                 <div class="flex items-center gap-2">
                                     <button type="submit" class="flex-1 px-4 py-2 rounded-xl bg-brand text-white font-bold text-xs cursor-pointer">Filter</button>
@@ -824,7 +1099,7 @@
                                     @php
                                         $percent = $demand->required_quantity > 0 ? min(100, round(($demand->fulfilled_quantity / $demand->required_quantity) * 100)) : 0;
                                         $daysToDeadline = $demand->deadline_at ? (int) now()->diffInDays($demand->deadline_at, false) : null;
-                                        $shortStatus = match($demand->status) { 'open' => 'Open', 'partially_fulfilled' => 'Partial', 'fulfilled' => 'Fulfilled', 'expired' => 'Expired', default => ucfirst($demand->status) };
+                                        $shortStatus = match($demand->status) { 'open' => 'Terbuka', 'partially_fulfilled' => 'Sebagian', 'fulfilled' => 'Terpenuhi', 'expired' => 'Berakhir', default => ucfirst($demand->status) };
                                         $statusPill = match($demand->status) { 'fulfilled' => 'bg-brand-soft text-brand', 'expired' => 'bg-ground text-ink-muted', default => 'bg-amber-soft text-amber' };
                                     @endphp
                                     <div class="rounded-2xl border border-line/80 p-4 flex flex-col justify-between gap-3 hover:border-brand/40 transition-colors">
@@ -837,7 +1112,7 @@
                                             <div class="flex items-center justify-between text-xs text-ink-muted">
                                                 <span class="truncate">{{ $demand->delivery_location }}</span>
                                                 @if($daysToDeadline !== null)
-                                                    <span class="shrink-0 font-semibold">{{ $daysToDeadline < 0 ? 'Ended' : ($daysToDeadline === 0 ? 'Today' : $daysToDeadline . ' days') }}</span>
+                                                    <span class="shrink-0 font-semibold">{{ $daysToDeadline < 0 ? 'Berakhir' : ($daysToDeadline === 0 ? 'Hari ini' : $daysToDeadline . ' hari') }}</span>
                                                 @endif
                                             </div>
                                         </div>
@@ -857,7 +1132,7 @@
                                         </div>
                                     </div>
                                 @empty
-                                    <div class="md:col-span-2 lg:col-span-3 py-10 text-center text-xs text-ink-muted">No demands yet.</div>
+                                    <div class="md:col-span-2 lg:col-span-3 py-10 text-center text-xs text-ink-muted">Belum ada permintaan kolektif.</div>
                                 @endforelse
                             </div>
                         </div>
@@ -875,7 +1150,7 @@
                                  x-transition:enter-start="opacity-0 translate-y-2"
                                  x-transition:enter-end="opacity-100 translate-y-0"
                                  class="space-y-4">
-                                <button type="button" @click="selectedDemandView = null" class="text-xs font-bold text-brand hover:underline cursor-pointer">&larr; Back</button>
+                                <button type="button" @click="selectedDemandView = null" class="text-xs font-bold text-brand hover:underline cursor-pointer">&larr; Kembali</button>
 
                                 <div class="rounded-2xl border border-line/80 p-4 sm:p-5 space-y-5">
                                     <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
@@ -883,9 +1158,9 @@
                                             <div class="flex flex-wrap items-center gap-2 text-xs">
                                                 <span class="px-2.5 py-0.5 rounded-full font-bold bg-wallet-soft text-wallet">{{ $demand->commodity->name }}</span>
                                                 @if($demand->payment)
-                                                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-brand-soft text-brand">Escrow Paid</span>
+                                                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-brand-soft text-brand">Escrow Lunas</span>
                                                 @else
-                                                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-coral-soft text-coral">Unpaid</span>
+                                                    <span class="px-2.5 py-0.5 rounded-full font-bold bg-coral-soft text-coral">Belum Dibayar</span>
                                                 @endif
                                             </div>
                                             <h3 class="font-display font-extrabold text-lg text-ink">{{ number_format($demand->required_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }} {{ $demand->commodity->name }}</h3>
@@ -893,7 +1168,7 @@
                                             <div>
                                                 <div class="flex justify-between text-xs mb-1 tabular-nums">
                                                     <span class="font-bold text-ink">{{ $percent }}%</span>
-                                                    <span class="text-ink-muted">Remaining {{ number_format($remaining, 0, ',', '.') }} {{ $demand->commodity->unit }}</span>
+                                                    <span class="text-ink-muted">Sisa {{ number_format($remaining, 0, ',', '.') }} {{ $demand->commodity->unit }}</span>
                                                 </div>
                                                 <div class="w-full h-2 bg-ground rounded-full overflow-hidden"><div class="h-full bg-brand rounded-full" style="width: {{ $percent }}%"></div></div>
                                             </div>
@@ -909,7 +1184,7 @@
                                                     @if(in_array($demand->status, ['open', 'partially_fulfilled']) && $remaining > 0)
                                                         <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
                                                             @csrf<input type="hidden" name="demand_id" value="{{ $demand->id }}">
-                                                            <button type="submit" class="w-full py-2 rounded-full font-bold text-xs bg-violet-soft text-violet cursor-pointer">Find Farmers</button>
+                                                            <button type="submit" class="w-full py-2 rounded-full font-bold text-xs bg-violet-soft text-violet cursor-pointer">Cari Petani</button>
                                                         </form>
                                                     @endif
                                                     @if((!$demand->payment || $demand->payment->status === 'pending') && in_array($demand->status, ['open', 'partially_fulfilled']))
@@ -934,7 +1209,7 @@
                                                     @elseif($demand->payment && in_array($demand->status, ['open', 'partially_fulfilled']))
                                                         <form x-show="showDemoTools" x-cloak action="{{ route('farmbridge.simulate-deadline') }}" method="POST">
                                                             @csrf<input type="hidden" name="demand_id" value="{{ $demand->id }}">
-                                                            <button type="submit" class="w-full py-1.5 rounded-full font-semibold text-[11px] bg-surface border border-dashed border-slate-300 cursor-pointer">Simulate Deadline</button>
+                                                            <button type="submit" class="w-full py-1.5 rounded-full font-semibold text-[11px] bg-surface border border-dashed border-slate-300 cursor-pointer">Simulasi Deadline</button>
                                                         </form>
                                                     @endif
                                                 </div>
@@ -947,26 +1222,26 @@
                                             @php
                                                 $isCancelled = in_array($item->status, ['cancelled', 'auto_cancelled']);
                                                 $cStep = match($item->status) { 'accepted', 'packing' => 1, 'shipped' => 2, 'completed' => 4, default => 1 };
-                                                $cBadgeLabel = match($item->status) { 'accepted', 'packing' => 'Packing', 'shipped' => 'Shipped', 'completed' => 'Completed', 'auto_cancelled' => 'AUTO-CANCELLED', 'cancelled' => 'Cancelled', default => ucfirst($item->status) };
+                                                $cBadgeLabel = match($item->status) { 'accepted', 'packing' => 'Dikemas', 'shipped' => 'Dikirim', 'completed' => 'Selesai', 'auto_cancelled' => 'BATAL OTOMATIS', 'cancelled' => 'Dibatalkan', default => ucfirst($item->status) };
                                             @endphp
                                             <div class="p-3.5 rounded-2xl bg-ground space-y-2.5 text-xs">
                                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                                     <div>
-                                                        <strong class="text-ink">{{ $item->harvestPlan->farmer->name ?? 'Farmer' }}</strong>
+                                                        <strong class="text-ink">{{ $item->harvestPlan->farmer->name ?? 'Petani' }}</strong>
                                                         <span class="text-ink-muted"> · {{ number_format($item->contributed_quantity, 0, ',', '.') }} {{ $demand->commodity->unit }} · {{ $cBadgeLabel }}</span>
                                                     </div>
                                                     @if($item->status === 'shipped' && $isDemandOwner)
                                                         <form action="{{ route('farmbridge.confirm-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                                             @csrf<input type="hidden" name="item_id" value="{{ $item->id }}">
                                                             <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
-                                                                <span x-text="loading ? '...' : 'Confirm Received'"></span>
+                                                                <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                                             </button>
                                                         </form>
                                                     @endif
                                                 </div>
                                                 @if(!$isCancelled)
                                                     <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
-                                                        @foreach(['Packing', 'Shipped', 'Received', 'Released'] as $idx => $label)
+                                                        @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Cair'] as $idx => $label)
                                                             @php $done = $cStep >= ($idx + 1); @endphp
                                                             <div class="flex flex-col items-center gap-1">
                                                                 <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
@@ -977,7 +1252,7 @@
                                                 @endif
                                             </div>
                                         @empty
-                                            <p class="text-xs text-ink-muted py-4 text-center">No supplies yet.</p>
+                                            <p class="text-xs text-ink-muted py-4 text-center">Belum ada pasokan.</p>
                                         @endforelse
                                     </div>
                                 </div>
@@ -998,30 +1273,30 @@
                         <div class="flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Smart Matching</h2>
-                                <p class="text-xs text-ink-muted mt-0.5">Match your open collective demands with farmer harvest plans &amp; ready marketplace stock.</p>
+                                <p class="text-xs text-ink-muted mt-0.5">Cocokkan permintaan kolektif Anda dengan rencana panen petani &amp; stok marketplace siap kirim.</p>
                             </div>
                             <button type="button" @click="newDemandModal = true" class="px-4 py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer">
-                                + Create Demand
+                                + Buat Permintaan
                             </button>
                         </div>
 
                         @if(isset($openBuyerDemands) && $openBuyerDemands->count() > 0)
                             <div class="p-3.5 rounded-2xl bg-ground/70 border border-line/70 space-y-2.5">
-                                <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Your Open Demands</div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Permintaan Aktif Anda</div>
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                                     @foreach($openBuyerDemands as $od)
                                         @php $odRem = max(0, (float) $od->required_quantity - (float) $od->fulfilled_quantity); @endphp
                                         <div class="p-3 rounded-xl bg-surface border border-line/80 flex items-center justify-between gap-2 text-xs">
                                             <div class="min-w-0">
-                                                <div class="font-bold text-ink truncate">{{ $od->commodity?->name ?? 'Commodity' }}</div>
-                                                <div class="text-[11px] text-ink-muted">Remaining {{ number_format($odRem, 0, ',', '.') }} {{ $od->commodity?->unit ?? 'kg' }} · Target {{ \Carbon\Carbon::parse($od->needed_date)->format('d M Y') }}</div>
+                                                <div class="font-bold text-ink truncate">{{ $od->commodity?->name ?? 'Komoditas' }}</div>
+                                                <div class="text-[11px] text-ink-muted">Sisa {{ number_format($odRem, 0, ',', '.') }} {{ $od->commodity?->unit ?? 'kg' }} · Target {{ \Carbon\Carbon::parse($od->needed_date)->format('d M Y') }}</div>
                                             </div>
                                             <form action="{{ route('farmbridge.generate-matches') }}" method="POST" class="shrink-0">
                                                 @csrf
                                                 <input type="hidden" name="demand_id" value="{{ $od->id }}">
                                                 <input type="hidden" name="_tab" value="smart_matching">
                                                 <button type="submit" class="px-3.5 py-1.5 rounded-full bg-violet hover:opacity-90 text-white font-bold text-[11px] cursor-pointer">
-                                                    Find Farmers
+                                                    Cari Petani
                                                 </button>
                                             </form>
                                         </div>
@@ -1036,12 +1311,12 @@
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div class="text-xs min-w-0">
                                         <span class="px-2.5 py-0.5 rounded-full font-bold bg-violet-soft text-violet">{{ number_format($rec->match_score, 0) }}%</span>
-                                        <strong class="ml-2 text-sm text-ink break-words">{{ $md?->commodity?->name ?? 'Commodity' }} ({{ number_format($rem, 0, ',', '.') }} {{ $unit }} needed)</strong>
+                                        <strong class="ml-2 text-sm text-ink break-words">{{ $md?->commodity?->name ?? 'Komoditas' }} (butuh {{ number_format($rem, 0, ',', '.') }} {{ $unit }})</strong>
                                     </div>
                                     @if($md && $currentUser && $md->buyer_id === $currentUser->id && in_array($md->status, ['open', 'partially_fulfilled']) && $rem > 0)
                                         <form action="{{ route('farmbridge.generate-matches') }}" method="POST">
                                             @csrf<input type="hidden" name="demand_id" value="{{ $md->id }}"><input type="hidden" name="_tab" value="smart_matching">
-                                            <button type="submit" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-violet-soft text-ink cursor-pointer">Recalculate</button>
+                                            <button type="submit" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-violet-soft text-ink cursor-pointer">Hitung Ulang</button>
                                         </form>
                                     @endif
                                 </div>
@@ -1051,24 +1326,24 @@
                                         <div class="px-3.5 py-2.5 rounded-xl bg-ground flex flex-wrap items-center justify-between gap-2 text-xs">
                                             <div class="min-w-0">
                                                 <div class="font-bold text-ink truncate">
-                                                    {{ $farmerUser?->farmerProfile?->farm_name ?: ($farmerUser?->name ?? 'Farmer') }}
+                                                    {{ $farmerUser?->farmerProfile?->farm_name ?: ($farmerUser?->name ?? 'Petani') }}
                                                     @if($farmerUser?->farmerProfile?->city)
                                                         <span class="font-normal text-ink-muted">· {{ $farmerUser->farmerProfile->city }}</span>
                                                     @endif
                                                 </div>
                                                 <div class="text-[11px] text-ink-muted">
-                                                    Harvest {{ optional($hp?->estimated_harvest_date)->format('d M Y') }} · Can supply <strong class="text-brand">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong> ({{ number_format($mi->match_score, 0) }}%)
+                                                    Panen {{ optional($hp?->estimated_harvest_date)->format('d M Y') }} · Dapat memasok <strong class="text-brand">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong> ({{ number_format($mi->match_score, 0) }}%)
                                                 </div>
                                             </div>
                                             <div class="flex items-center gap-2 shrink-0">
                                                 @if($linkedProd && $linkedProd->status === 'active' && (float) $linkedProd->available_quantity > 0)
                                                     <button type="button" @click="openBuyProduct({{ $linkedProd->id }})" class="px-3 py-1 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">
-                                                        Buy Ready Stock
+                                                        Beli Stok Siap
                                                     </button>
                                                 @endif
                                                 @if($farmerUser)
                                                     <button type="button" @click="openChatWith({{ $farmerUser->id }})" class="px-3 py-1 rounded-full bg-surface border border-line hover:border-brand text-ink font-bold text-[11px] cursor-pointer">
-                                                        Chat Farmer
+                                                        Chat Petani
                                                     </button>
                                                 @endif
                                             </div>
@@ -1077,13 +1352,13 @@
                                 </div>
                             </div>
                         @empty
-                            <p class="py-6 text-center text-xs text-ink-muted">No harvest plan matches found yet. Create a demand above or click "Find Farmers".</p>
+                            <p class="py-6 text-center text-xs text-ink-muted">Belum ada rekomendasi rencana panen. Buat permintaan di atas atau klik "Cari Petani".</p>
                         @endforelse
                     </div>
 
                     @if(isset($marketplaceMatchSuggestions) && $marketplaceMatchSuggestions->count() > 0)
                         <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
-                            <h3 class="font-display font-extrabold text-base text-ink">Ready Marketplace Stock Matching Your Demands</h3>
+                            <h3 class="font-display font-extrabold text-base text-ink">Stok Marketplace Siap Kirim yang Cocok</h3>
                             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                 @foreach($marketplaceMatchSuggestions as $ms)
                                     <div class="p-3.5 rounded-2xl border border-line/80 bg-ground/40 space-y-2 text-xs">
@@ -1094,7 +1369,7 @@
                                         <div class="font-bold text-ink truncate">{{ $ms->title }}</div>
                                         <div class="text-brand font-extrabold">Rp {{ number_format($ms->price_per_unit, 0, ',', '.') }}/{{ $ms->commodity->unit }}</div>
                                         <div class="grid grid-cols-2 gap-1.5 pt-1">
-                                            <button type="button" @click="openBuyProduct({{ $ms->id }})" class="py-1.5 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">Buy Now</button>
+                                            <button type="button" @click="openBuyProduct({{ $ms->id }})" class="py-1.5 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">Beli</button>
                                             <button type="button" @click="openChatWith({{ $ms->farmer_id }})" class="py-1.5 rounded-full bg-surface border border-line text-ink font-bold text-[11px] cursor-pointer">Chat</button>
                                         </div>
                                     </div>
@@ -1112,11 +1387,11 @@
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
                          class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
-                    <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Market Prices</h2>
+                    <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Harga Pasar</h2>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs text-ink-muted">
                             <thead class="border-b border-line text-ink font-bold">
-                                <tr><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Commodity</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Price</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Market</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Date</th></tr>
+                                <tr><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Komoditas</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Harga</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Pasar</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Tanggal</th></tr>
                             </thead>
                             <tbody class="divide-y divide-line/70">
                                 @foreach($priceReferences as $ref)
@@ -1156,52 +1431,52 @@
                         <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
                             <span class="text-xs font-semibold text-ink-muted block">Escrow</span>
                             <div class="font-display font-extrabold text-lg sm:text-xl text-ink tabular-nums mt-1.5">Rp {{ number_format($totalPayments, 0, ',', '.') }}</div>
-                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myPayments) ? $myPayments->count() : 0 }} transactions</span>
+                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myPayments) ? $myPayments->count() : 0 }} transaksi</span>
                         </div>
 
                         <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
                             <span class="text-xs font-semibold text-ink-muted block">Refund</span>
                             <div class="font-display font-extrabold text-lg sm:text-xl text-wallet tabular-nums mt-1.5">Rp {{ number_format($totalRefunds, 0, ',', '.') }}</div>
-                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myRefunds) ? $myRefunds->count() : 0 }} refunds</span>
+                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myRefunds) ? $myRefunds->count() : 0 }} refund</span>
                         </div>
 
                         @if($shippedDirectItem && $shippedDirectOrder)
                             <div class="bg-surface rounded-3xl border border-brand/40 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2">
                                 <div>
-                                    <span class="text-xs font-semibold text-brand block">Order Shipped</span>
-                                    <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedDirectItem->productListing->title ?? 'Harvest' }}</div>
+                                    <span class="text-xs font-semibold text-brand block">Pesanan Dikirim</span>
+                                    <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedDirectItem->productListing->title ?? 'Panen' }}</div>
                                 </div>
                                 <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                     @csrf<input type="hidden" name="order_item_id" value="{{ $shippedDirectItem->id }}"><input type="hidden" name="_tab" value="my_activity">
                                     <button type="submit" :disabled="loading" class="w-full py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
-                                        <span x-text="loading ? '...' : 'Confirm Received'"></span>
+                                        <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                     </button>
                                 </form>
                             </div>
                         @elseif($shippedCollectiveItem && $shippedCollectiveDemand)
                             <div class="bg-surface rounded-3xl border border-brand/40 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2">
                                 <div>
-                                    <span class="text-xs font-semibold text-brand block">Collective Shipped</span>
-                                    <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedCollectiveDemand->commodity->name ?? 'Commodity' }}</div>
+                                    <span class="text-xs font-semibold text-brand block">Kolektif Dikirim</span>
+                                    <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedCollectiveDemand->commodity->name ?? 'Komoditas' }}</div>
                                 </div>
                                 <form action="{{ route('farmbridge.confirm-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                     @csrf<input type="hidden" name="item_id" value="{{ $shippedCollectiveItem->id }}">
                                     <button type="submit" :disabled="loading" class="w-full py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
-                                        <span x-text="loading ? '...' : 'Confirm Received'"></span>
+                                        <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                     </button>
                                 </form>
                             </div>
                         @else
                             <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-                                <span class="text-xs font-semibold text-ink-muted block">Orders</span>
+                                <span class="text-xs font-semibold text-ink-muted block">Pesanan</span>
                                 <div class="font-display font-extrabold text-lg sm:text-xl text-ink tabular-nums mt-1.5">{{ isset($myOrders) ? $myOrders->count() : 0 }}</div>
-                                <span class="text-[11px] text-ink-muted mt-1 block">{{ $packingDirectItem ? 'Orders packing' : 'Total orders' }}</span>
+                                <span class="text-[11px] text-ink-muted mt-1 block">{{ $packingDirectItem ? 'Pesanan dikemas' : 'Total pesanan' }}</span>
                             </div>
                         @endif
                     </div>
 
                     <div class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
-                        <h2 class="font-display font-extrabold text-lg text-ink">Direct Purchases</h2>
+                        <h2 class="font-display font-extrabold text-lg text-ink">Pembelian Langsung</h2>
                         @if($myOrders->count() > 0)
                             <div class="space-y-3">
                                 @foreach($myOrders as $ord)
@@ -1214,21 +1489,21 @@
                                             <div class="flex flex-wrap items-start justify-between gap-2">
                                                 <div class="space-y-1 min-w-0">
                                                     <div class="flex flex-wrap items-center gap-2">
-                                                        <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Product' }}</strong>
+                                                        <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Produk' }}</strong>
                                                         @if($it->status === 'pending')
                                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-soft text-amber">Menunggu Pembayaran</span>
                                                         @elseif($it->status === 'cancelled')
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral">Cancelled</span>
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral">Dibatalkan</span>
                                                         @endif
                                                     </div>
                                                     <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($it->subtotal, 0, ',', '.') }}@if($ord->payment) · {{ $ord->payment->payment_method_label }}@endif · {{ $ord->delivery_address }}</span>
                                                     @if($ord->delivery_notes)
                                                         <span class="text-[11px] text-ink block bg-surface px-2.5 py-1 rounded-lg border border-line/70">
-                                                            <strong>Delivery Note:</strong> {{ $ord->delivery_notes }}
+                                                            <strong>Catatan Pengiriman:</strong> {{ $ord->delivery_notes }}
                                                         </span>
                                                     @endif
                                                     @if($it->status === 'cancelled' && $it->cancellation_reason)
-                                                        <span class="text-[11px] text-coral block">Reason: {{ $it->cancellation_reason }}</span>
+                                                        <span class="text-[11px] text-coral block">Alasan: {{ $it->cancellation_reason }}</span>
                                                     @endif
                                                 </div>
                                                 <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -1245,7 +1520,7 @@
                                                     @endif
                                                     @if($sellerId)
                                                         <button type="button" @click="openChatWith({{ $sellerId }})" class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink cursor-pointer">
-                                                            Chat Seller
+                                                            Chat Penjual
                                                         </button>
                                                     @endif
                                                     @if(in_array($it->status, ['pending', 'packing'], true))
@@ -1254,24 +1529,24 @@
                                                             <input type="hidden" name="order_item_id" value="{{ $it->id }}">
                                                             <input type="hidden" name="_tab" value="my_activity">
                                                             <button type="submit" :disabled="loading" class="px-3.5 py-1.5 rounded-full text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer disabled:opacity-60">
-                                                                <span x-text="loading ? '...' : 'Cancel Order'"></span>
+                                                                <span x-text="loading ? '...' : 'Batalkan Pesanan'"></span>
                                                             </button>
                                                         </form>
                                                     @elseif($it->status === 'shipped')
                                                         <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                                             @csrf<input type="hidden" name="order_item_id" value="{{ $it->id }}"><input type="hidden" name="_tab" value="my_activity">
                                                             <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
-                                                                <span x-text="loading ? '...' : 'Confirm Received'"></span>
+                                                                <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                                             </button>
                                                         </form>
                                                     @elseif($it->status === 'completed')
-                                                        <span class="text-brand font-bold">Completed</span>
+                                                        <span class="text-brand font-bold">Selesai</span>
                                                     @endif
                                                 </div>
                                             </div>
                                             @if(!in_array($it->status, ['pending', 'cancelled'], true))
                                                 <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
-                                                    @foreach(['Packing', 'Shipped', 'Received', 'Released'] as $idx => $label)
+                                                    @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Cair'] as $idx => $label)
                                                         @php $done = $step >= ($idx + 1); @endphp
                                                         <div class="flex flex-col items-center gap-1">
                                                             <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
@@ -1285,13 +1560,13 @@
                                 @endforeach
                             </div>
                         @else
-                            <p class="py-6 text-center text-xs text-ink-muted">No purchases yet.</p>
+                            <p class="py-6 text-center text-xs text-ink-muted">Belum ada pembelian.</p>
                         @endif
                     </div>
 
                     <div id="buyer-refund-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <h3 class="font-display font-bold text-base text-ink">Payments &amp; Automatic Refunds</h3>
+                            <h3 class="font-display font-bold text-base text-ink">Pembayaran &amp; Refund Otomatis</h3>
                             <span class="text-xs font-bold text-wallet tabular-nums">Refund: Rp {{ number_format($totalRefunds, 0, ',', '.') }}</span>
                         </div>
                         @foreach($myRefunds ?? [] as $ref)
@@ -1324,41 +1599,41 @@
                     </div>
 
                     <div id="buyer-agreements-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
-                        <h3 class="font-display font-bold text-base text-ink">Agreements</h3>
+                        <h3 class="font-display font-bold text-base text-ink">Kesepakatan</h3>
                         @forelse($myAgreements ?? [] as $agr)
                             @php $cbi = $agr->collectiveBatchItem; $dem = $cbi?->collectiveBatch?->buyerDemand; @endphp
                             <div class="py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-line/60">
-                                <span class="min-w-0">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }} · {{ $dem?->commodity?->name ?? 'Commodity' }} ({{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }})</span>
+                                <span class="min-w-0">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }} · {{ $dem?->commodity?->name ?? 'Komoditas' }} ({{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }})</span>
                                 <strong class="tabular-nums shrink-0">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
                             </div>
                         @empty
-                            <p class="py-4 text-center text-xs text-ink-muted">No agreements yet.</p>
+                            <p class="py-4 text-center text-xs text-ink-muted">Belum ada kesepakatan.</p>
                         @endforelse
                     </div>
                 </section>
 
                 <footer class="flex items-center justify-between text-[11px] text-ink-muted pt-2 pb-4 px-1">
-                    <span>&copy; {{ date('Y') }} FarmBridge</span>
-                    <button type="button" @click="showDemoTools = !showDemoTools" class="hover:text-ink cursor-pointer" x-text="showDemoTools ? 'Simulation: On' : 'Simulation'"></button>
+                    <span>&copy; {{ date('Y') }} SegaRia</span>
+                    <button type="button" @click="showDemoTools = !showDemoTools" class="hover:text-ink cursor-pointer" x-text="showDemoTools ? 'Simulasi: Aktif' : 'Simulasi'"></button>
                 </footer>
             </main>
         </div>
     </div>
 
     <datalist id="commodity_suggestions">
-        @foreach($commodities as $c)<option value="{{ $c->name }}">Unit: {{ $c->unit }}</option>@endforeach
+        @foreach($commodities as $c)<option value="{{ $c->name }}">Satuan: {{ $c->unit }}</option>@endforeach
     </datalist>
 
-    <!-- MODAL 1: PRODUCT DETAIL -->
+    <!-- MODAL 1: DETAIL PRODUK -->
     <div x-show="detailModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <div @click="detailModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
         <div x-show="detailModal" x-transition
              class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
             <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
-                <h3 class="font-display font-extrabold text-base text-ink truncate">Product Details</h3>
+                <h3 class="font-display font-extrabold text-base text-ink truncate">Detail Produk</h3>
                 <button type="button" @click="detailModal = false"
                         class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
-                        aria-label="Close product details">&times;</button>
+                        aria-label="Tutup detail produk">&times;</button>
             </div>
 
             <template x-if="detailProduct">
@@ -1401,7 +1676,7 @@
                                 </div>
                                 <span class="text-xs font-bold tabular-nums"
                                       :class="detailProduct.available_quantity <= 0 ? 'text-coral' : 'text-ink-muted'"
-                                      x-text="'Stock: ' + Number(detailProduct.available_quantity || 0).toLocaleString('id-ID') + ' ' + (detailProduct.unit || 'kg')"></span>
+                                      x-text="'Stok: ' + Number(detailProduct.available_quantity || 0).toLocaleString('id-ID') + ' ' + (detailProduct.unit || 'kg')"></span>
                             </div>
                         </div>
 
@@ -1413,24 +1688,24 @@
                                     </svg>
                                 </div>
                                 <div class="min-w-0">
-                                    <div class="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Seller</div>
+                                    <div class="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Penjual</div>
                                     <div class="font-bold text-ink truncate" x-text="detailProduct.seller_name"></div>
                                 </div>
                             </div>
                             <button type="button" x-show="detailProduct.seller_id" @click="openChatWith(detailProduct.seller_id)"
                                     class="px-3 py-1.5 rounded-full bg-surface border border-line hover:border-brand text-xs font-bold text-ink shrink-0 cursor-pointer">
-                                Chat Seller
+                                Chat Penjual
                             </button>
                         </div>
 
                         <div x-show="detailProduct.description" class="space-y-1">
-                            <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Description</div>
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Deskripsi</div>
                             <p class="text-xs text-ink-muted leading-relaxed whitespace-pre-line" x-text="detailProduct.description"></p>
                         </div>
 
                         <div x-show="detailProduct.available_quantity > 0" class="p-3.5 rounded-2xl bg-ground border border-line/70 space-y-3">
                             <div class="flex items-center justify-between gap-3">
-                                <span class="text-xs font-bold text-ink">Quantity (<span x-text="detailProduct.unit || 'kg'"></span>)</span>
+                                <span class="text-xs font-bold text-ink">Jumlah (<span x-text="detailProduct.unit || 'kg'"></span>)</span>
                                 <div class="inline-flex items-center gap-1.5">
                                     <button type="button"
                                             @click="detailQty = Math.max(1, Number(detailQty || 1) - 1)"
@@ -1456,19 +1731,19 @@
 
                     <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex items-center gap-2.5">
                         <template x-if="detailProduct.available_quantity <= 0">
-                            <button type="button" disabled class="w-full py-2.5 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Sold Out</button>
+                            <button type="button" disabled class="w-full py-2.5 rounded-full text-xs font-bold bg-ground text-ink-muted cursor-not-allowed">Habis</button>
                         </template>
                         <template x-if="detailProduct.available_quantity > 0">
                             <div class="grid grid-cols-2 gap-2.5 w-full">
                                 <button type="button"
                                         @click="addToCart(detailProduct.id, detailQty)"
                                         class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand border border-line transition-colors cursor-pointer">
-                                    + Cart
+                                    + Keranjang
                                 </button>
                                 <button type="button"
                                         @click="openBuyProduct(detailProduct.id, detailQty)"
                                         class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-brand hover:bg-brand-hover text-white transition-colors cursor-pointer">
-                                    Buy Now
+                                    Beli Langsung
                                 </button>
                             </div>
                         </template>
@@ -1478,16 +1753,16 @@
         </div>
     </div>
 
-    <!-- MODAL 2: DIRECT BUY -->
+    <!-- MODAL 2: BELI LANGSUNG -->
     <div x-show="buyModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <div @click="buyModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
         <div x-show="buyModal" x-transition
              class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
             <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
-                <h3 class="font-display font-extrabold text-base text-ink">Buy Product</h3>
+                <h3 class="font-display font-extrabold text-base text-ink">Beli Produk</h3>
                 <button type="button" @click="buyModal = false"
                         class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
-                        aria-label="Close">&times;</button>
+                        aria-label="Tutup">&times;</button>
             </div>
             <template x-if="selectedProduct">
                 <form action="{{ route('farmbridge.buy') }}" method="POST"
@@ -1502,16 +1777,16 @@
                             <div class="text-brand font-bold" x-text="'Rp ' + Number(selectedProduct.price_per_unit).toLocaleString('id-ID') + '/' + selectedProduct.commodity.unit"></div>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Quantity (<span x-text="selectedProduct.commodity.unit"></span>)</label>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Jumlah (<span x-text="selectedProduct.commodity.unit"></span>)</label>
                             <input type="number" name="quantity" x-model="buyQty" min="1" :max="selectedProduct.available_quantity" class="w-full px-4 py-2 rounded-xl border border-line text-sm font-bold" required>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Address</label>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Alamat Pengiriman</label>
                             <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-4 py-2 rounded-xl border border-line text-xs" required></textarea>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Note (Optional)</label>
-                            <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="House landmarks, gate color, recipient instructions..." class="w-full px-4 py-2 rounded-xl border border-line text-xs"></textarea>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Catatan Pengiriman (Opsional)</label>
+                            <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="Patokan rumah, warna pagar, pesan untuk penerima..." class="w-full px-4 py-2 rounded-xl border border-line text-xs"></textarea>
                         </div>
                         @include('partials.payment-methods')
                         <div class="rounded-2xl border border-line bg-ground/70 p-3.5 space-y-2 text-xs">
@@ -1552,20 +1827,20 @@
         </div>
     </div>
 
-    <!-- MODAL 3: SHOPEE-STYLE CART (localStorage) -->
+    <!-- MODAL 3: KERANJANG BELANJA (localStorage) -->
     <div x-show="cartModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <div @click="cartModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
         <div x-show="cartModal" x-transition
              class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
                 <div class="flex items-center gap-2 min-w-0">
-                    <h3 class="font-display font-extrabold text-base text-ink truncate">My Shopping Cart</h3>
-                    <span x-show="cartTypeCount > 0" x-text="cartTypeCount + ' items'"
+                    <h3 class="font-display font-extrabold text-base text-ink truncate">Keranjang Belanja Saya</h3>
+                    <span x-show="cartTypeCount > 0" x-text="cartTypeCount + ' item'"
                           class="px-2 py-0.5 rounded-full bg-brand-soft text-brand text-[11px] font-bold shrink-0"></span>
                 </div>
                 <button type="button" @click="cartModal = false"
                         class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
-                        aria-label="Close cart">&times;</button>
+                        aria-label="Tutup keranjang">&times;</button>
             </div>
 
             <div class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
@@ -1577,12 +1852,12 @@
                             </svg>
                         </div>
                         <div>
-                            <p class="text-sm font-bold text-ink">Your cart is empty</p>
-                            <p class="text-xs text-ink-muted mt-1">Browse fresh harvests in the catalog and add products to your cart.</p>
+                            <p class="text-sm font-bold text-ink">Keranjang Anda masih kosong</p>
+                            <p class="text-xs text-ink-muted mt-1">Jelajahi hasil panen segar di katalog lalu tambahkan produk ke keranjang.</p>
                         </div>
                         <button type="button" @click="cartModal = false; switchTab('marketplace')"
                                 class="px-5 py-2 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer">
-                            Browse Catalog
+                            Lihat Katalog
                         </button>
                     </div>
                 </template>
@@ -1596,9 +1871,9 @@
                                        :checked="allCartChecked"
                                        @change="toggleAllCart($event.target.checked)"
                                        class="w-4 h-4 rounded border-line text-brand focus:ring-brand cursor-pointer">
-                                <span>Select All (<span x-text="cartItems.length"></span>)</span>
+                                <span>Pilih Semua (<span x-text="cartItems.length"></span>)</span>
                             </label>
-                            <span class="text-[11px] font-semibold text-ink-muted" x-text="checkedCartItems.length + ' selected'"></span>
+                            <span class="text-[11px] font-semibold text-ink-muted" x-text="checkedCartItems.length + ' terpilih'"></span>
                         </div>
 
                         <!-- Grouped by Seller -->
@@ -1649,7 +1924,7 @@
                                                     </div>
                                                     <button type="button" @click="removeCartItem(item.id)"
                                                             class="text-[11px] font-bold text-coral hover:underline cursor-pointer shrink-0">
-                                                        Remove
+                                                        Hapus
                                                     </button>
                                                 </div>
 
@@ -1687,13 +1962,13 @@
             <div class="shrink-0 px-4 sm:px-5 py-3.5 border-t border-line/80 bg-surface flex flex-wrap items-center justify-between gap-3">
                 <div class="min-w-0">
                     <div class="text-[11px] font-semibold text-ink-muted">
-                        Selected Total (<span x-text="checkedCartItems.length"></span>)
+                        Total Terpilih (<span x-text="checkedCartItems.length"></span>)
                     </div>
                     <div class="font-display font-extrabold text-base sm:text-lg text-brand tabular-nums"
                          x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></div>
                 </div>
                 <div class="flex items-center gap-2 ml-auto">
-                    <button type="button" @click="cartModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Close</button>
+                    <button type="button" @click="cartModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Tutup</button>
                     <button type="button"
                             @click="openCheckoutSummary()"
                             :disabled="checkedCartItems.length === 0"
@@ -1705,16 +1980,16 @@
         </div>
     </div>
 
-    <!-- MODAL 4: CHECKOUT SUMMARY & PAYMENT (Selected Items Only) -->
+    <!-- MODAL 4: RINGKASAN CHECKOUT & PEMBAYARAN -->
     <div x-show="checkoutSummaryModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
         <div @click="checkoutSummaryModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
         <div x-show="checkoutSummaryModal" x-transition
              class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
             <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
-                <h3 class="font-display font-extrabold text-base text-ink">Checkout Summary</h3>
+                <h3 class="font-display font-extrabold text-base text-ink">Ringkasan Checkout</h3>
                 <button type="button" @click="checkoutSummaryModal = false"
                         class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
-                        aria-label="Close checkout summary">&times;</button>
+                        aria-label="Tutup ringkasan checkout">&times;</button>
             </div>
 
             <form action="{{ route('farmbridge.cart.checkout') }}" method="POST"
@@ -1753,12 +2028,12 @@
                     </div>
 
                     <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Address</label>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Alamat Pengiriman</label>
                         <textarea name="delivery_address" x-model="deliveryAddress" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></textarea>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Delivery Note (Optional)</label>
-                        <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="House landmarks, gate color, recipient instructions..." class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Catatan Pengiriman (Opsional)</label>
+                        <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="Patokan rumah, warna pagar, pesan untuk penerima..." class="w-full px-3.5 py-2 rounded-xl border border-line text-xs"></textarea>
                     </div>
 
                     @include('partials.payment-methods')
@@ -1798,7 +2073,7 @@
         </div>
     </div>
 
-    <!-- MODAL 5: CREATE COLLECTIVE DEMAND -->
+    <!-- MODAL 5: BUAT PERMINTAAN KOLEKTIF -->
     <div x-show="newDemandModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true"
          x-data="{
             demandCommodity: 'Cabai Merah Keriting',
@@ -1818,10 +2093,10 @@
         <div x-show="newDemandModal" x-transition
              class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
             <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
-                <h3 class="font-display font-extrabold text-base text-ink">Create Demand</h3>
+                <h3 class="font-display font-extrabold text-base text-ink">Buat Permintaan Kolektif</h3>
                 <button type="button" @click="newDemandModal = false"
                         class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
-                        aria-label="Close">&times;</button>
+                        aria-label="Tutup">&times;</button>
             </div>
             <form action="{{ route('farmbridge.create-demand') }}" method="POST"
                   class="flex flex-col flex-1 min-h-0 overflow-hidden"
@@ -1830,36 +2105,36 @@
                 <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
                     <div class="grid grid-cols-3 gap-2">
                         <div class="col-span-2">
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Commodity</label>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Komoditas</label>
                             <input type="text" name="commodity_name" x-model="demandCommodity" list="commodity_suggestions" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Unit</label>
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Satuan</label>
                             <input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs">
                         </div>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Quantity (<span x-text="demandCommodity"></span>)</label>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Jumlah (<span x-text="demandCommodity"></span>)</label>
                         <input type="number" name="required_quantity" x-model="demandQty" min="10" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Target Date</label>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Tanggal Dibutuhkan</label>
                         <input type="date" name="needed_date" value="{{ now()->addDays(7)->toDateString() }}" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
                     </div>
                     <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Address</label>
+                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Alamat Tujuan</label>
                         <textarea name="delivery_location" x-model="demandLoc" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required></textarea>
                     </div>
                     @include('partials.payment-methods')
                     <div class="p-3 rounded-2xl bg-brand-soft text-brand text-xs flex justify-between font-bold">
-                        <span>Estimated Escrow</span>
+                        <span>Estimasi Dana Escrow</span>
                         <span x-text="'Rp ' + (Number(systemPrice) * Number(demandQty || 0)).toLocaleString('id-ID')"></span>
                     </div>
                 </div>
                 <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex justify-end gap-2">
-                    <button type="button" @click="newDemandModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Cancel</button>
+                    <button type="button" @click="newDemandModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Batal</button>
                     <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
-                        <span x-text="loading ? '...' : 'Save'"></span>
+                        <span x-text="loading ? 'Memproses...' : 'Simpan'"></span>
                     </button>
                 </div>
             </form>

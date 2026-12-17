@@ -71,7 +71,7 @@
             <input type="radio" name="payment_method" value="bank_transfer" x-model="method" class="sr-only" required>
             <div class="min-w-0">
                 <div class="text-xs font-bold text-ink">Transfer Bank</div>
-                <div class="text-[11px] text-ink-muted">Transfer manual rekening FarmBridge</div>
+                <div class="text-[11px] text-ink-muted">Transfer manual rekening SegaRia</div>
             </div>
             <span class="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors"
                   :class="method === 'bank_transfer' ? 'border-brand bg-brand text-white' : 'border-line bg-surface'">

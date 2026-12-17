@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Masuk — FarmBridge</title>
+    <title>Masuk — SegaRia</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
@@ -140,7 +140,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                             </svg>
                         </div>
-                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
+                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Sega<span class="text-[#034433]">Ria</span></span>
                     </a>
                 </div>
 
@@ -265,8 +265,8 @@
                 </div>
                 <div class="p-6 space-y-4 overflow-y-auto text-xs sm:text-sm text-ink-muted leading-relaxed">
                     <div>
-                        <p class="font-bold text-ink mb-1">1. Apa itu FarmBridge?</p>
-                        <p>FarmBridge adalah marketplace pertanian yang menghubungkan petani langsung dengan pembeli (rumah tangga, restoran, hingga distributor) dengan harga pasar transparan.</p>
+                        <p class="font-bold text-ink mb-1">1. Apa itu SegaRia?</p>
+                        <p>SegaRia adalah marketplace pertanian yang menghubungkan petani langsung dengan pembeli (rumah tangga, restoran, hingga distributor) dengan harga pasar transparan.</p>
                     </div>
                     <div>
                         <p class="font-bold text-ink mb-1">2. Bagaimana sistem Pembelian Langsung &amp; Kolektif?</p>

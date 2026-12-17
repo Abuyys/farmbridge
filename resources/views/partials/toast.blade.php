@@ -107,10 +107,10 @@
         </div>
     @endif
 
-    @if(isset($cancelledOrderAlerts) && count($cancelledOrderAlerts) > 0)
+    @if(isset($cancelledOrderAlerts) && count($cancelledOrderAlerts) > 0 && (($initialTab ?? session('active_tab', 'marketplace')) === 'marketplace'))
         <div x-data="{ show: false }"
-             x-init="setTimeout(() => show = true, 60); setTimeout(() => show = false, 6000)"
-             x-show="show"
+             x-init="setTimeout(() => show = true, 60); setTimeout(() => show = false, 5200)"
+             x-show="show && (typeof activeTab === 'undefined' || activeTab === 'marketplace')"
              x-cloak
              x-transition:enter="transition ease-out duration-300"
              x-transition:enter-start="opacity-0 -translate-y-6 scale-95"
@@ -120,7 +120,7 @@
              x-transition:leave-end="opacity-0 -translate-y-6 scale-95"
              class="pointer-events-auto bg-white/95 backdrop-blur-md border border-amber-200 rounded-2xl px-4 py-3 shadow-[0_16px_40px_-10px_rgba(180,83,9,0.20)] flex items-center justify-between gap-3">
             <span class="text-xs font-semibold text-amber-900">
-                <strong>Pesanan Dibatalkan:</strong> {{ count($cancelledOrderAlerts) }} pesanan dibatalkan oleh pembeli sebelum dikirim.
+                <strong>Pesanan Dibatalkan:</strong> {{ count($cancelledOrderAlerts) }} pesanan dibatalkan oleh pembeli. Cek detail di <strong>Dana &amp; Kesepakatan</strong>.
             </span>
             <button type="button" @click="show = false" class="text-amber-500 hover:text-amber-800 font-bold text-lg leading-none px-1 cursor-pointer shrink-0">&times;</button>
         </div>

@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Daftar — FarmBridge</title>
+    <title>Daftar — SegaRia</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
@@ -128,7 +128,7 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
                             </svg>
                         </div>
-                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Farm<span class="text-brand">Bridge</span></span>
+                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Sega<span class="text-[#034433]">Ria</span></span>
                     </a>
                 </div>
 
@@ -268,12 +268,12 @@
                         <p>Bisa. Setelah berhasil mendaftar dan masuk, Anda dapat melengkapi detail profil kebun atau alamat pengiriman di halaman Profil.</p>
                     </div>
                     <div>
-                        <p class="font-bold text-ink mb-1">3. Bagaimana keamanan dana di FarmBridge?</p>
+                        <p class="font-bold text-ink mb-1">3. Bagaimana keamanan dana di SegaRia?</p>
                         <p>Semua transaksi dilindungi sistem rekening bersama (escrow). Dana pembeli hanya cair ke petani setelah barang dikonfirmasi sudah diterima.</p>
                     </div>
                     <div>
-                        <p class="font-bold text-ink mb-1">4. Dari mana patokan harga di FarmBridge?</p>
-                        <p>FarmBridge menampilkan harga acuan komoditas harian sebagai pembanding agar petani dan pembeli bertransaksi dengan harga yang adil.</p>
+                        <p class="font-bold text-ink mb-1">4. Dari mana patokan harga di SegaRia?</p>
+                        <p>SegaRia menampilkan harga acuan komoditas harian sebagai pembanding agar petani dan pembeli bertransaksi dengan harga yang adil.</p>
                     </div>
                 </div>
             </div>
