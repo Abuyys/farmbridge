@@ -31,15 +31,6 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
-    'pihps' => [
-        'endpoint' => env('BI_PIHPS_ENDPOINT', 'https://www.bi.go.id/hargapangan/WebSite/TabelHarga/GetGridDataDaerah'),
-        'referer' => env('BI_PIHPS_REFERER', 'https://www.bi.go.id/hargapangan'),
-        'timeout' => (int) env('BI_PIHPS_TIMEOUT', 10),
-        'auto_sync' => filter_var(env('BI_PIHPS_AUTO_SYNC', true), FILTER_VALIDATE_BOOLEAN),
-        'sync_token' => env('PIHPS_SYNC_TOKEN'),
-        'push_url' => env('PIHPS_PUSH_URL'),
-    ],
-
     'qris' => [
         'base_payload' => env(
             'QRIS_BASE_PAYLOAD',

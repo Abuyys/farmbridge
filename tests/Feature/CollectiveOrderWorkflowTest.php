@@ -20,7 +20,6 @@ use App\Services\QrisService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class CollectiveOrderWorkflowTest extends TestCase
@@ -1742,119 +1741,6 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertEquals(42000, (float) $plan->fresh()->target_price);
     }
 
-    public function test_bi_pihps_live_sync_endpoint_updates_market_price_references(): void
-    {
-        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
-        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
-        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
-        $syncDate = now()->format('d/m/Y');
-        $isoDate = now()->toDateString();
-
-        Http::fake([
-            'www.bi.go.id/*' => Http::response([
-                'data' => [
-                    [
-                        'no' => 6,
-                        'name' => 'Cabai Merah Keriting ',
-                        'level' => 2,
-                        $syncDate => '88,500',
-                    ],
-                    [
-                        'no' => 2,
-                        'name' => 'Bawang Merah Ukuran Sedang',
-                        'level' => 2,
-                        $syncDate => '42,750',
-                    ],
-                    [
-                        'no' => 7,
-                        'name' => 'Cabai Rawit Merah',
-                        'level' => 2,
-                        $syncDate => '105,200',
-                    ],
-                    [
-                        'no' => 11,
-                        'name' => 'Daging Ayam Ras Segar',
-                        'level' => 2,
-                        $syncDate => '40,800',
-                    ],
-                    [
-                        'no' => 12,
-                        'name' => 'Minyak Goreng Curah',
-                        'level' => 2,
-                        $syncDate => '20,050',
-                    ],
-                    [
-                        'no' => 13,
-                        'name' => 'Gula Pasir Lokal',
-                        'level' => 2,
-                        $syncDate => '19,800',
-                    ],
-                    [
-                        'no' => 14,
-                        'name' => 'Telur Ayam Ras Segar',
-                        'level' => 2,
-                        $syncDate => '30,550',
-                    ],
-                ],
-            ], 200),
-        ]);
-
-        // Petani dan Pembeli tidak boleh memicu sinkronisasi harga & tidak melihat tombol perbarui di dashboard
-        $this->actingAs($budi)->get('/')->assertDontSee(route('farmbridge.pihps.sync'), false);
-        $this->actingAs($buyer)->get('/')->assertDontSee(route('farmbridge.pihps.sync'), false);
-
-        $this->actingAs($budi)
-            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
-            ->assertSessionHas('error');
-        $this->actingAs($buyer)
-            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
-            ->assertSessionHas('error');
-
-        // Hanya Admin yang dapat melihat tombol & memicu sinkronisasi PIHPS Bank Indonesia
-        $this->actingAs($admin)->get('/')->assertSee(route('farmbridge.pihps.sync'), false);
-
-        $this->actingAs($admin)
-            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
-            ->assertSessionHas('success');
-
-        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
-        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
-            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-            ->whereDate('recorded_at', $isoDate)
-            ->first();
-        $this->assertNotNull($cabaiRef);
-        $this->assertEquals(88500, (float) $cabaiRef->price);
-
-        $bawang = Commodity::where('name', 'Bawang Merah Brebes')->firstOrFail();
-        $bawangRef = PriceReference::where('commodity_id', $bawang->id)
-            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-            ->whereDate('recorded_at', $isoDate)
-            ->first();
-        $this->assertNotNull($bawangRef);
-        $this->assertEquals(42750, (float) $bawangRef->price);
-
-        $rawit = Commodity::where('name', 'Cabai Rawit Merah')->first();
-        $this->assertNotNull($rawit);
-        $rawitRef = PriceReference::where('commodity_id', $rawit->id)
-            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-            ->whereDate('recorded_at', $isoDate)
-            ->first();
-        $this->assertNotNull($rawitRef);
-        $this->assertEquals(105200, (float) $rawitRef->price);
-
-        // Komoditas non-hasil panen (daging, minyak, gula, telur) tidak ikut disinkronkan
-        foreach (['Daging Ayam Ras', 'Minyak Goreng Curah', 'Gula Pasir Lokal', 'Telur Ayam Ras'] as $excludedName) {
-            $excludedCommodity = Commodity::where('name', $excludedName)->first();
-            if ($excludedCommodity) {
-                $this->assertNull(
-                    PriceReference::where('commodity_id', $excludedCommodity->id)
-                        ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-                        ->first()
-                );
-            }
-        }
-    }
-
     public function test_collective_demands_are_scoped_per_buyer_account(): void
     {
         $ownerBuyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
@@ -1936,146 +1822,27 @@ class CollectiveOrderWorkflowTest extends TestCase
         $page->assertSee('Nominal Rp58.200 terisi otomatis');
     }
 
-    public function test_pihps_push_api_endpoint_validates_token_and_updates_prices(): void
-    {
-        $isoDate = now()->toDateString();
-
-        // 1. Jika PIHPS_SYNC_TOKEN belum diatur di .env server -> tolak 503
-        config(['services.pihps.sync_token' => '']);
-        $this->postJson(route('api.pihps.push'), [
-            'items' => [
-                ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89000, 'date' => $isoDate],
-            ],
-        ])->assertStatus(503);
-
-        // 2. Token salah / kosong -> tolak 401
-        config(['services.pihps.sync_token' => 'secret-token-segaria']);
-        $this->withHeaders(['X-Pihps-Token' => 'token-salah'])
-            ->postJson(route('api.pihps.push'), [
-                'items' => [
-                    ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89000, 'date' => $isoDate],
-                ],
-            ])->assertStatus(401);
-
-        // 3. Token valid -> 200 OK & harga tersimpan ke PriceReference
-        $this->withHeaders(['X-Pihps-Token' => 'secret-token-segaria'])
-            ->postJson(route('api.pihps.push'), [
-                'items' => [
-                    ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89500, 'date' => $isoDate],
-                    ['name' => 'Bawang Merah Brebes', 'unit' => 'kg', 'price' => 43200, 'date' => $isoDate],
-                ],
-            ])
-            ->assertStatus(200)
-            ->assertJsonPath('ok', true)
-            ->assertJsonPath('synced', 2);
-
-        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
-        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
-            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-            ->whereDate('recorded_at', $isoDate)
-            ->first();
-        $this->assertNotNull($cabaiRef);
-        $this->assertEquals(89500, (float) $cabaiRef->price);
-    }
-
-    public function test_pihps_sync_command_can_push_live_bi_prices_to_remote_server(): void
-    {
-        $syncDate = now()->format('d/m/Y');
-
-        Http::fake([
-            'www.bi.go.id/*' => Http::response([
-                'data' => [
-                    [
-                        'no' => 6,
-                        'name' => 'Cabai Merah Keriting ',
-                        'level' => 2,
-                        $syncDate => '91,450',
-                    ],
-                ],
-            ], 200),
-            'https://segaria.domcloud.dev/api/pihps/push' => Http::response([
-                'ok' => true,
-                'synced' => 1,
-                'message' => 'Berhasil menyinkronkan 1 harga komoditas.',
-            ], 200),
-        ]);
-
-        $this->artisan('pihps:sync', [
-            '--url' => 'https://segaria.domcloud.dev',
-            '--token' => 'secret-token-segaria',
-            '--remote-only' => true,
-        ])->assertExitCode(0);
-
-        Http::assertSent(function ($request) {
-            return $request->url() === 'https://segaria.domcloud.dev/api/pihps/push'
-                && $request->header('X-Pihps-Token') === ['secret-token-segaria']
-                && $request->data()['items'][0]['name'] === 'Cabai Merah Keriting'
-                && $request->data()['items'][0]['price'] === 91450;
-        });
-    }
-
-    public function test_pihps_sync_can_export_json_and_admin_can_import_it(): void
+    public function test_admin_prices_tab_is_manual_entry_only_without_sync_or_upload(): void
     {
         $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
-        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
-        $syncDate = now()->format('d/m/Y');
-        $isoDate = now()->toDateString();
-        $exportPath = storage_path('app/test-pihps-export.json');
-        if (File::exists($exportPath)) {
-            File::delete($exportPath);
-        }
+        $commodity = Commodity::where('is_active', true)->firstOrFail();
 
-        Http::fake([
-            'www.bi.go.id/*' => Http::response([
-                'data' => [
-                    [
-                        'no' => 6,
-                        'name' => 'Cabai Merah Keriting ',
-                        'level' => 2,
-                        $syncDate => '92,300',
-                    ],
-                    [
-                        'no' => 2,
-                        'name' => 'Bawang Merah Ukuran Sedang',
-                        'level' => 2,
-                        $syncDate => '43,900',
-                    ],
-                ],
-            ], 200),
-        ]);
+        $adminPage = $this->actingAs($admin)->get('/?tab=prices');
+        $adminPage->assertStatus(200);
+        $adminPage->assertSee(route('farmbridge.admin.prices.store'), false);
+        $adminPage->assertDontSee('Sinkronkan dari PIHPS Bank Indonesia');
+        $adminPage->assertDontSee('Import JSON Harga PIHPS');
+        $adminPage->assertDontSee('Upload &amp; Perbarui Harga', false);
 
-        // 1. Export JSON dari command artisan
-        $this->artisan('pihps:sync', [
-            '--export' => true,
-            '--output' => $exportPath,
-            '--remote-only' => true,
-        ])->assertExitCode(0);
-
-        $this->assertTrue(File::exists($exportPath));
-        $jsonContent = File::get($exportPath);
-
-        // 2. Petani dilarang mengunggah JSON harga PIHPS
-        $jsonUploadForbidden = UploadedFile::fake()->createWithContent('pihps-prices.json', $jsonContent);
-        $this->actingAs($budi)->post(route('farmbridge.pihps.import'), [
-            'pihps_file' => $jsonUploadForbidden,
-        ])->assertSessionHas('error');
-
-        // 3. Admin dapat mengunggah JSON hasil export & harga langsung terupdate
-        $jsonUploadAdmin = UploadedFile::fake()->createWithContent('pihps-prices.json', $jsonContent);
-        $this->actingAs($admin)->post(route('farmbridge.pihps.import'), [
-            'pihps_file' => $jsonUploadAdmin,
-            '_tab' => 'prices',
+        $this->actingAs($admin)->post(route('farmbridge.admin.prices.store'), [
+            'commodity_id' => $commodity->id,
+            'price' => 39500,
+            'market_location' => 'Pasar Induk Caringin Bandung',
+            'source' => 'Admin SegaRia',
         ])->assertSessionHas('success');
 
-        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
-        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
-            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
-            ->whereDate('recorded_at', $isoDate)
-            ->firstOrFail();
-        $this->assertEquals(92300, (float) $cabaiRef->price);
-
-        $this->actingAs($admin)->get('/')->assertSee(route('farmbridge.pihps.import'), false);
-
-        File::delete($exportPath);
+        $saved = PriceReference::where('commodity_id', $commodity->id)->latest('id')->firstOrFail();
+        $this->assertEquals(39500, (float) $saved->price);
+        $this->assertEquals('Admin SegaRia', $saved->source);
     }
 }

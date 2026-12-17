@@ -5,12 +5,10 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use App\Services\BiPihpsService;
 use App\Services\QrisService;
 use App\Models\User;
 use App\Models\Commodity;
@@ -206,10 +204,7 @@ class FarmBridgeController extends Controller
             $newlyClosedDemands = [];
         }
 
-        // 4. Referensi Harga Pasar PIHPS (Sinkron otomatis dari situs resmi Bank Indonesia jika belum mutakhir)
-        app(BiPihpsService::class)->syncIfStale();
-        $pihpsSyncMeta = Cache::get('bi_pihps_last_sync');
-
+        // 4. Referensi Harga Pasar PIHPS
         $priceReferences = PriceReference::with('commodity')
             ->latest('recorded_at')
             ->latest('id')
@@ -524,7 +519,6 @@ class FarmBridgeController extends Controller
             'demands',
             'priceReferences',
             'latestCommodityPrices',
-            'pihpsSyncMeta',
             'paymentMethods',
             'commodities',
             'allCommodities',
@@ -2583,92 +2577,6 @@ class FarmBridgeController extends Controller
         ]);
 
         return redirect()->back()->with('success', 'Referensi harga pasar baru berhasil dicatat oleh Admin!');
-    }
-
-    /**
-     * Sinkronkan harga pasar PIHPS langsung dari situs resmi Bank Indonesia (bi.go.id/hargapangan)
-     */
-    public function syncBiPihps(Request $request, BiPihpsService $biPihpsService)
-    {
-        session()->flash('active_tab', $request->input('_tab', 'prices'));
-
-        $result = $biPihpsService->syncFromBankIndonesia();
-        if (!($result['ok'] ?? false)) {
-            return redirect()->back()->with('error', $result['message'] ?? 'Gagal memperbarui harga dari PIHPS Bank Indonesia.');
-        }
-
-        return redirect()->back()->with('success', $result['message']);
-    }
-
-    /**
-     * Terima push harga PIHPS dari mesin lokal (Indonesia) ke server produksi (mis. DOM Cloud)
-     */
-    public function pushBiPihps(Request $request, BiPihpsService $biPihpsService)
-    {
-        $expectedToken = (string) config('services.pihps.sync_token', '');
-        if ($expectedToken === '') {
-            return response()->json([
-                'ok' => false,
-                'message' => 'PIHPS_SYNC_TOKEN belum dikonfigurasi di server.',
-            ], 503);
-        }
-
-        $providedToken = (string) ($request->header('X-Pihps-Token') ?: $request->bearerToken() ?: '');
-        if ($providedToken === '' || !hash_equals($expectedToken, $providedToken)) {
-            return response()->json([
-                'ok' => false,
-                'message' => 'Token sinkronisasi PIHPS tidak valid.',
-            ], 401);
-        }
-
-        $validated = $request->validate([
-            'items' => 'required|array|min:1',
-            'items.*.name' => 'required|string|max:100',
-            'items.*.unit' => 'nullable|string|max:30',
-            'items.*.price' => 'required|numeric|min:100',
-            'items.*.date' => 'required|date',
-        ]);
-
-        $result = $biPihpsService->applyPriceItems($validated['items']);
-
-        return response()->json($result, ($result['ok'] ?? false) ? 200 : 422);
-    }
-
-    /**
-     * Admin: Import harga PIHPS dari file JSON (atau teks JSON) hasil export laptop Indonesia
-     */
-    public function importBiPihps(Request $request, BiPihpsService $biPihpsService)
-    {
-        session()->flash('active_tab', $request->input('_tab', 'prices'));
-
-        $request->validate([
-            'pihps_file' => 'nullable|required_without:pihps_json|file|mimes:json,txt|max:1024',
-            'pihps_json' => 'nullable|required_without:pihps_file|string',
-        ]);
-
-        $rawJson = $request->hasFile('pihps_file')
-            ? (string) file_get_contents($request->file('pihps_file')->getRealPath())
-            : (string) $request->input('pihps_json', '');
-
-        $decoded = json_decode($rawJson, true);
-        if (!is_array($decoded)) {
-            return redirect()->back()->with('error', 'Format file/teks JSON PIHPS tidak valid.');
-        }
-
-        $items = isset($decoded['items']) && is_array($decoded['items'])
-            ? $decoded['items']
-            : (array_is_list($decoded) ? $decoded : []);
-
-        if (empty($items)) {
-            return redirect()->back()->with('error', 'Data harga komoditas (items) di dalam JSON kosong.');
-        }
-
-        $result = $biPihpsService->applyPriceItems($items);
-        if (!($result['ok'] ?? false)) {
-            return redirect()->back()->with('error', $result['message'] ?? 'Gagal mengimpor harga PIHPS dari JSON.');
-        }
-
-        return redirect()->back()->with('success', $result['message']);
     }
 
     /**

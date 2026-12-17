@@ -84,8 +84,6 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/admin/commodities/update', [FarmBridgeController::class, 'updateCommodity'])->name('farmbridge.admin.commodities.update');
     Route::post('/admin/commodities/toggle', [FarmBridgeController::class, 'toggleCommodity'])->name('farmbridge.admin.commodities.toggle');
     Route::post('/admin/price-references', [FarmBridgeController::class, 'storePriceReference'])->name('farmbridge.admin.prices.store');
-    Route::post('/admin/pihps/sync', [FarmBridgeController::class, 'syncBiPihps'])->name('farmbridge.pihps.sync');
-    Route::post('/admin/pihps/import', [FarmBridgeController::class, 'importBiPihps'])->name('farmbridge.pihps.import');
     Route::post('/admin/listings/toggle', [FarmBridgeController::class, 'toggleListingStatus'])->name('farmbridge.admin.listings.toggle');
     Route::post('/admin/users/reset-password', [FarmBridgeController::class, 'resetUserPassword'])->name('farmbridge.admin.users.reset-password');
 });

@@ -800,7 +800,7 @@
                 </section>
 
                 <!-- ========================================== -->
-                <!-- TAB 5: HARGA PIHPS (SYNC / IMPORT / INPUT) -->
+                <!-- TAB 5: HARGA PIHPS (INPUT MANUAL ADMIN)    -->
                 <!-- ========================================== -->
                 <section x-show="activeTab === 'prices'" x-cloak
                          x-transition:enter="transition ease-out duration-250"
@@ -808,28 +808,7 @@
                          x-transition:enter-end="opacity-100 translate-y-0"
                          class="space-y-5">
                     <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Harga Acuan Pasar (PIHPS)</h2>
-                            <form action="{{ route('farmbridge.pihps.sync') }}" method="POST" x-data="{ syncing: false }" @submit="syncing = true">
-                                @csrf
-                                <input type="hidden" name="_tab" value="prices">
-                                <button type="submit" :disabled="syncing" class="px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer disabled:opacity-60">
-                                    <span x-text="syncing ? 'Menyinkronkan...' : 'Sinkronkan dari PIHPS Bank Indonesia'"></span>
-                                </button>
-                            </form>
-                        </div>
-
-                        <!-- Import File JSON PIHPS (Solusi bila server luar negeri diblokir bi.go.id) -->
-                        <form action="{{ route('farmbridge.pihps.import') }}" method="POST" enctype="multipart/form-data" class="p-4 rounded-2xl bg-brand-soft/45 border border-brand/20 flex flex-col md:flex-row md:items-end justify-between gap-3">
-                            @csrf
-                            <input type="hidden" name="_tab" value="prices">
-                            <div class="flex-1 space-y-1.5">
-                                <label class="block text-[10px] font-bold text-brand uppercase tracking-wider">Import JSON Harga PIHPS (dari Laptop)</label>
-                                <p class="text-[11px] text-ink-muted">Jalankan <code class="px-1.5 py-0.5 rounded bg-white border border-line font-mono text-[10px]">php artisan pihps:sync --export</code> di laptop, lalu unggah file <code class="font-mono text-[10px]">storage/app/pihps-prices.json</code> di sini.</p>
-                                <input type="file" name="pihps_file" accept=".json,application/json,.txt" class="w-full text-xs text-ink bg-white rounded-xl border border-line p-1.5" required>
-                            </div>
-                            <button type="submit" class="px-4 py-2 rounded-full bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer shrink-0">Upload &amp; Perbarui Harga</button>
-                        </form>
+                        <h2 class="font-display font-extrabold text-lg sm:text-xl text-ink">Catat Harga Acuan Pasar (PIHPS)</h2>
 
                         <form action="{{ route('farmbridge.admin.prices.store') }}" method="POST" class="p-4 rounded-2xl bg-violet-soft/50 border border-violet/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                             @csrf
