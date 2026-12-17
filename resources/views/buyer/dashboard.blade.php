@@ -179,6 +179,9 @@
         [x-cloak] { display: none !important; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-spinner::-webkit-outer-spin-button,
+        .no-spinner::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .no-spinner { -moz-appearance: textfield; }
         @media (max-width: 399px) {
             .hide-under-400 { display: none !important; }
         }
@@ -205,7 +208,7 @@
           cancelOrderModal: false,
           cancelOrderTarget: null,
           selectedProduct: null,
-          buyQty: 10,
+          buyQty: 1,
           cartItems: [],
           deliveryAddress: @js($currentUser?->buyerProfile?->address ?? 'Jl. Merdeka No. 10, Bandung'),
           deliveryNotes: '',
@@ -251,7 +254,7 @@
               const p = (window.__FB_PRODUCTS || {})[productId];
               if (!p) return;
               const maxStock = Math.max(1, Math.floor(Number(p.available_quantity || 1)));
-              const initialQty = qty !== undefined ? Number(qty) : Math.min(10, maxStock);
+              const initialQty = qty !== undefined ? Number(qty) : 1;
               this.selectedProduct = p;
               this.buyQty = Math.min(maxStock, Math.max(1, initialQty));
               this.detailModal = false;
@@ -1829,9 +1832,39 @@
                             <div class="font-bold text-sm text-ink" x-text="selectedProduct.title"></div>
                             <div class="text-brand font-bold" x-text="'Rp ' + Number(selectedProduct.price_per_unit).toLocaleString('id-ID') + '/' + selectedProduct.commodity.unit"></div>
                         </div>
-                        <div>
-                            <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Jumlah (<span x-text="selectedProduct.commodity.unit"></span>)</label>
-                            <input type="number" name="quantity" x-model="buyQty" min="1" :max="selectedProduct.available_quantity" class="w-full px-4 py-2 rounded-xl border border-line text-sm font-bold" required>
+                        <div class="p-3.5 rounded-2xl bg-ground/70 border border-line/80 flex items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <label class="block text-[11px] font-bold text-ink-muted uppercase">Jumlah (<span x-text="selectedProduct.commodity.unit"></span>)</label>
+                                <span class="text-[11px] text-ink-muted">Stok: <strong class="text-ink tabular-nums" x-text="Number(selectedProduct.available_quantity || 0).toLocaleString('id-ID') + ' ' + selectedProduct.commodity.unit"></strong></span>
+                            </div>
+                            <div class="inline-flex items-center rounded-xl border border-line bg-surface overflow-hidden shrink-0 shadow-2xs">
+                                <button type="button"
+                                        @click="buyQty = Math.max(1, Number(buyQty || 1) - 1)"
+                                        :disabled="Number(buyQty || 1) <= 1"
+                                        aria-label="Kurangi jumlah"
+                                        class="w-10 h-10 bg-ground/60 border-r border-line text-ink flex items-center justify-center hover:bg-brand-soft hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14" />
+                                    </svg>
+                                </button>
+                                <input type="number"
+                                       name="quantity"
+                                       x-model.number="buyQty"
+                                       @change="buyQty = Math.min(Math.max(1, Math.floor(Number(buyQty || 1))), Math.max(1, Math.floor(Number(selectedProduct.available_quantity || 1))))"
+                                       min="1"
+                                       :max="selectedProduct.available_quantity"
+                                       class="no-spinner w-16 h-10 px-2 border-0 bg-surface text-center text-sm font-bold text-ink tabular-nums focus:ring-0 focus:outline-none"
+                                       required>
+                                <button type="button"
+                                        @click="buyQty = Math.min(Math.max(1, Math.floor(Number(selectedProduct.available_quantity || 1))), Number(buyQty || 1) + 1)"
+                                        :disabled="Number(buyQty || 1) >= Math.max(1, Math.floor(Number(selectedProduct.available_quantity || 1)))"
+                                        aria-label="Tambah jumlah"
+                                        class="w-10 h-10 bg-ground/60 border-l border-line text-ink flex items-center justify-center hover:bg-brand-soft hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
+                                    </svg>
+                                </button>
+                            </div>
                         </div>
                         <div>
                             <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Alamat Pengiriman</label>
