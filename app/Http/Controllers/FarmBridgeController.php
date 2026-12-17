@@ -5,10 +5,13 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use App\Services\BiPihpsService;
+use App\Services\QrisService;
 use App\Models\User;
 use App\Models\Commodity;
 use App\Models\PriceReference;
@@ -199,20 +202,28 @@ class FarmBridgeController extends Controller
             $newlyClosedDemands = [];
         }
 
-        // 4. Referensi Harga Pasar PIHPS
+        // 4. Referensi Harga Pasar PIHPS (Sinkron otomatis dari situs resmi Bank Indonesia jika belum mutakhir)
+        app(BiPihpsService::class)->syncIfStale();
+        $pihpsSyncMeta = Cache::get('bi_pihps_last_sync');
+
         $priceReferences = PriceReference::with('commodity')
             ->latest('recorded_at')
             ->latest('id')
             ->get();
 
-        // Peta harga acuan terbaru per komoditas (untuk pratinjau harga kolektif otomatis di UI)
+        // Peta harga acuan terbaru per komoditas (batas ±10% petani & kalkulasi kolektif sistem)
         $latestCommodityPrices = [];
         foreach ($priceReferences as $pr) {
             if ($pr->commodity && !isset($latestCommodityPrices[$pr->commodity->id])) {
+                $marketPrice = (float) $pr->price;
                 $latestCommodityPrices[$pr->commodity->id] = [
                     'name' => $pr->commodity->name,
                     'unit' => $pr->commodity->unit,
-                    'price' => (float) $pr->price,
+                    'price' => $marketPrice,
+                    'min_price' => (int) round($marketPrice * 0.90),
+                    'max_price' => (int) round($marketPrice * 1.10),
+                    'source' => $pr->source,
+                    'recorded_at' => optional($pr->recorded_at)->format('Y-m-d') ?? (string) $pr->recorded_at,
                 ];
             }
         }
@@ -509,6 +520,7 @@ class FarmBridgeController extends Controller
             'demands',
             'priceReferences',
             'latestCommodityPrices',
+            'pihpsSyncMeta',
             'paymentMethods',
             'commodities',
             'allCommodities',
@@ -1447,6 +1459,41 @@ class FarmBridgeController extends Controller
     }
 
     /**
+     * Validasi batas harga jual/target petani maksimal ±10% dari harga acuan pasar komoditas.
+     * Mengembalikan pesan error bila di luar batas, atau null jika valid / belum ada acuan pasar.
+     */
+    private function validateFarmerPriceAgainstMarket(Commodity $commodity, ?float $price): ?string
+    {
+        if ($price === null) {
+            return null;
+        }
+
+        $latestRef = PriceReference::where('commodity_id', $commodity->id)
+            ->latest('recorded_at')
+            ->latest('id')
+            ->first();
+
+        if (!$latestRef || (float) $latestRef->price <= 0) {
+            return null;
+        }
+
+        $marketPrice = (float) $latestRef->price;
+        $minAllowed = (int) round($marketPrice * 0.90);
+        $maxAllowed = (int) round($marketPrice * 1.10);
+
+        if ($price < $minAllowed || $price > $maxAllowed) {
+            $unit = $commodity->unit ?? 'kg';
+            $marketFmt = number_format($marketPrice, 0, ',', '.');
+            $minFmt = number_format($minAllowed, 0, ',', '.');
+            $maxFmt = number_format($maxAllowed, 0, ',', '.');
+
+            return "Harga \"{$commodity->name}\" harus dalam batas ±10% dari harga pasar (Rp {$marketFmt}/{$unit}), yaitu antara Rp {$minFmt} dan Rp {$maxFmt}/{$unit}.";
+        }
+
+        return null;
+    }
+
+    /**
      * Petani membuat listing jualan baru di Direct Marketplace (CREATE)
      */
     public function createListing(Request $request)
@@ -1473,6 +1520,13 @@ class FarmBridgeController extends Controller
             $request->input('commodity_name'),
             $request->input('commodity_unit', 'kg')
         );
+
+        if ($priceError = $this->validateFarmerPriceAgainstMarket($commodity, (float) $request->price_per_unit)) {
+            return redirect()->back()
+                ->withInput()
+                ->withErrors(['price_per_unit' => $priceError])
+                ->with('error', $priceError);
+        }
 
         $harvestPlanId = null;
         if ($request->filled('harvest_plan_id')) {
@@ -1537,6 +1591,13 @@ class FarmBridgeController extends Controller
             $request->input('commodity_name'),
             $request->input('commodity_unit', 'kg')
         );
+
+        if ($priceError = $this->validateFarmerPriceAgainstMarket($commodity, (float) $request->price_per_unit)) {
+            return redirect()->back()
+                ->withInput()
+                ->withErrors(['price_per_unit' => $priceError])
+                ->with('error', $priceError);
+        }
 
         $status = $request->status;
         if ((float) $request->available_quantity <= 0 && $status === 'active') {
@@ -1804,13 +1865,18 @@ class FarmBridgeController extends Controller
                 return null;
             }
 
+            $latestRef = PriceReference::where('commodity_id', $lockedPlan->commodity_id)
+                ->latest('recorded_at')
+                ->latest('id')
+                ->first();
+
             $unitPrice = (float) ($lockedPlan->target_price ?? 0);
             if ($unitPrice <= 0) {
-                $latestRef = PriceReference::where('commodity_id', $lockedPlan->commodity_id)
-                    ->latest('recorded_at')
-                    ->latest('id')
-                    ->first();
                 $unitPrice = $latestRef ? (float) $latestRef->price : 15000.0;
+            } elseif ($latestRef && (float) $latestRef->price > 0) {
+                $minAllowed = round((float) $latestRef->price * 0.90);
+                $maxAllowed = round((float) $latestRef->price * 1.10);
+                $unitPrice = min(max($unitPrice, $minAllowed), $maxAllowed);
             }
 
             $commodityName = $lockedPlan->commodity->name ?? 'Komoditas';
@@ -1895,6 +1961,15 @@ class FarmBridgeController extends Controller
             $request->input('commodity_unit', 'kg')
         );
 
+        if ($request->filled('target_price')) {
+            if ($priceError = $this->validateFarmerPriceAgainstMarket($commodity, (float) $request->target_price)) {
+                return redirect()->back()
+                    ->withInput()
+                    ->withErrors(['target_price' => $priceError])
+                    ->with('error', $priceError);
+            }
+        }
+
         $plan = HarvestPlan::create([
             'farmer_id' => $farmer->id,
             'commodity_id' => $commodity->id,
@@ -1957,6 +2032,15 @@ class FarmBridgeController extends Controller
             $request->input('commodity_name'),
             $request->input('commodity_unit', 'kg')
         );
+
+        if ($request->filled('target_price')) {
+            if ($priceError = $this->validateFarmerPriceAgainstMarket($commodity, (float) $request->target_price)) {
+                return redirect()->back()
+                    ->withInput()
+                    ->withErrors(['target_price' => $priceError])
+                    ->with('error', $priceError);
+            }
+        }
 
         $plan->update([
             'commodity_id' => $commodity->id,
@@ -2498,6 +2582,21 @@ class FarmBridgeController extends Controller
     }
 
     /**
+     * Sinkronkan harga pasar PIHPS langsung dari situs resmi Bank Indonesia (bi.go.id/hargapangan)
+     */
+    public function syncBiPihps(Request $request, BiPihpsService $biPihpsService)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'prices'));
+
+        $result = $biPihpsService->syncFromBankIndonesia();
+        if (!($result['ok'] ?? false)) {
+            return redirect()->back()->with('error', $result['message'] ?? 'Gagal memperbarui harga dari PIHPS Bank Indonesia.');
+        }
+
+        return redirect()->back()->with('success', $result['message']);
+    }
+
+    /**
      * Admin: Aktifkan / Nonaktifkan barang di halaman Marketplace
      */
     public function toggleListingStatus(Request $request)
@@ -2685,7 +2784,17 @@ class FarmBridgeController extends Controller
             $payment->save();
         }
 
-        return view('payments.show', compact('payment'));
+        $qrisService = app(QrisService::class);
+        $qrisPayload = null;
+        $qrisDataUri = null;
+        $qrisMerchant = $qrisService->getMerchantInfo();
+
+        if ($payment->payment_method === 'qris') {
+            $qrisPayload = $qrisService->generateDynamicPayload((float) $payment->amount);
+            $qrisDataUri = $qrisService->generateQrDataUri($qrisPayload);
+        }
+
+        return view('payments.show', compact('payment', 'qrisPayload', 'qrisDataUri', 'qrisMerchant'));
     }
 
     /**
