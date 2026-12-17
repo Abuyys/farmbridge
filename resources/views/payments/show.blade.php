@@ -6,7 +6,10 @@
     $expiresDisplay = optional($payment->expires_at ?? now()->addHours(24))->format('d M Y, H:i');
     $isBuyerOwner = ($payment->order?->buyer_id ?? $payment->buyerDemand?->buyer_id) === auth()->id();
     $canComplete = $isPending && ($isBuyerOwner || auth()->user()->isAdmin());
-    $qrUrl = asset('images/qris-farmbridge.png');
+    $hasDynamicQr = !empty($qrisDataUri);
+    $qrUrl = $hasDynamicQr ? $qrisDataUri : asset('images/qris-farmbridge.png');
+    $merchantName = $qrisMerchant['merchant_name'] ?? 'SegaRia';
+    $merchantNmid = $qrisMerchant['nmid'] ?? '';
     $paymentCode = $payment->virtualPaymentCode();
 @endphp
 <!DOCTYPE html>
@@ -34,6 +37,7 @@
           proofFileName: '',
           copiedCode: false,
           submitting: false,
+          hasDynamicQr: @js($hasDynamicQr),
           qrUrl: @js($qrUrl),
           init() {
               this.tick();
@@ -58,18 +62,36 @@
               img.crossOrigin = 'anonymous';
               img.onload = () => {
                   try {
-                      const cropW = Math.round(img.width * (424 / 722));
-                      const cropH = cropW;
-                      const sx = Math.round((img.width * (367 / 722)) - (cropW / 2));
-                      const sy = Math.round((img.height * (587 / 1024)) - (cropH / 2));
-                      const pad = 28;
                       const canvas = document.createElement('canvas');
-                      canvas.width = cropW + pad * 2;
-                      canvas.height = cropH + pad * 2;
                       const ctx = canvas.getContext('2d');
-                      ctx.fillStyle = '#FFFFFF';
-                      ctx.fillRect(0, 0, canvas.width, canvas.height);
-                      ctx.drawImage(img, sx, sy, cropW, cropH, pad, pad, cropW, cropH);
+                      if (this.hasDynamicQr) {
+                          const qrSize = 480;
+                          const pad = 40;
+                          const headerH = 92;
+                          canvas.width = qrSize + pad * 2;
+                          canvas.height = qrSize + pad * 2 + headerH;
+                          ctx.fillStyle = '#FFFFFF';
+                          ctx.fillRect(0, 0, canvas.width, canvas.height);
+                          ctx.fillStyle = '#075C46';
+                          ctx.font = 'bold 20px sans-serif';
+                          ctx.textAlign = 'center';
+                          ctx.fillText('SegaRia • QRIS Nominal Otomatis', canvas.width / 2, 42);
+                          ctx.fillStyle = '#0F172A';
+                          ctx.font = 'bold 26px sans-serif';
+                          ctx.fillText('Rp{{ number_format($payment->amount, 0, ',', '.') }}', canvas.width / 2, 78);
+                          ctx.drawImage(img, pad, headerH, qrSize, qrSize);
+                      } else {
+                          const cropW = Math.round(img.width * (424 / 722));
+                          const cropH = cropW;
+                          const sx = Math.round((img.width * (367 / 722)) - (cropW / 2));
+                          const sy = Math.round((img.height * (587 / 1024)) - (cropH / 2));
+                          const pad = 28;
+                          canvas.width = cropW + pad * 2;
+                          canvas.height = cropH + pad * 2;
+                          ctx.fillStyle = '#FFFFFF';
+                          ctx.fillRect(0, 0, canvas.width, canvas.height);
+                          ctx.drawImage(img, sx, sy, cropW, cropH, pad, pad, cropW, cropH);
+                      }
                       const a = document.createElement('a');
                       a.href = canvas.toDataURL('image/png');
                       a.download = 'QRIS-{{ $payment->payment_reference }}.png';
@@ -201,16 +223,34 @@
 
                     @if($payment->payment_method === 'qris')
                         <div class="rounded-2xl bg-[#F8FAFC] border border-slate-200/80 p-4 text-center space-y-2.5">
-                            <!-- Cropped QR Box (QR Saja) -->
-                            <div class="w-56 h-56 sm:w-64 sm:h-64 mx-auto rounded-2xl bg-white p-3 border border-slate-200 shadow-xs">
-                                <div class="relative w-full h-full overflow-hidden rounded-lg bg-white">
-                                    <img src="{{ $qrUrl }}"
-                                         alt="QRIS SegaRia {{ $payment->payment_reference }}"
-                                         class="max-w-none w-[170.28%] h-auto absolute left-[-36.56%] top-[-88.44%] pointer-events-none select-none">
-                                </div>
+                            <div class="text-[11px] font-bold text-[#0F172A]">
+                                {{ $merchantName }} @if($merchantNmid) <span class="text-slate-400 font-mono font-normal">({{ $merchantNmid }})</span> @endif
                             </div>
+
+                            <!-- QR Box Dinamis (Nominal Otomatis Terkunci) -->
+                            <div class="w-56 h-56 sm:w-64 sm:h-64 mx-auto rounded-2xl bg-white p-3 border border-slate-200 shadow-xs flex items-center justify-center">
+                                @if($hasDynamicQr)
+                                    <img src="{{ $qrUrl }}"
+                                         alt="QRIS Dinamis SegaRia {{ $payment->payment_reference }}"
+                                         class="w-full h-full object-contain pointer-events-none select-none">
+                                @else
+                                    <div class="relative w-full h-full overflow-hidden rounded-lg bg-white">
+                                        <img src="{{ $qrUrl }}"
+                                             alt="QRIS SegaRia {{ $payment->payment_reference }}"
+                                             class="max-w-none w-[170.28%] h-auto absolute left-[-36.56%] top-[-88.44%] pointer-events-none select-none">
+                                    </div>
+                                @endif
+                            </div>
+
+                            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-[#075C46] text-[11px] font-bold">
+                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                                </svg>
+                                <span>Nominal Rp{{ number_format($payment->amount, 0, ',', '.') }} terisi otomatis</span>
+                            </div>
+
                             <p class="text-[11px] font-semibold text-slate-500">
-                                Pindai QRIS di atas melalui GoPay, DANA, OVO, atau Mobile Banking
+                                Pindai QRIS di atas melalui GoPay, DANA, OVO, atau Mobile Banking — tinggal bayar tanpa ketik nominal
                             </p>
                         </div>
 
@@ -358,7 +398,7 @@
                     <ol class="list-decimal list-inside space-y-1.5 leading-relaxed">
                         @if($payment->payment_method === 'qris')
                             <li>Ketuk <strong>"Simpan kode QR"</strong> atau pindai langsung kode QR di layar.</li>
-                            <li>Buka aplikasi <strong>GoPay, DANA, OVO, atau m-Banking</strong> lalu bayar sesuai nominal tagihan.</li>
+                            <li>Buka aplikasi <strong>GoPay, DANA, OVO, atau m-Banking</strong> — nominal <strong>Rp{{ number_format($payment->amount, 0, ',', '.') }}</strong> sudah terisi otomatis, langsung konfirmasi bayar.</li>
                             <li>Unggah bukti pembayaran di formulir konfirmasi lalu klik <strong>"Selesaikan Pembayaran"</strong>.</li>
                         @else
                             <li>Salin kode pembayaran <strong>{{ $paymentCode }}</strong>.</li>

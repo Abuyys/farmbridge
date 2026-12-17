@@ -16,9 +16,11 @@ use App\Models\PriceReference;
 use App\Models\ProductListing;
 use App\Models\Refund;
 use App\Models\User;
+use App\Services\QrisService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class CollectiveOrderWorkflowTest extends TestCase
@@ -1641,5 +1643,263 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         // Hapus file bukti dummy test agar folder public/uploads tetap bersih
         File::delete(public_path($payment->proof_image_path));
+    }
+
+    public function test_farmer_product_and_harvest_plan_prices_are_bounded_within_10_percent_of_market_price(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+
+        $commodity = Commodity::create([
+            'name' => 'Komoditas Batas Uji 10 Persen',
+            'slug' => 'komoditas-batas-uji-10-persen-' . uniqid(),
+            'unit' => 'kg',
+            'is_active' => true,
+        ]);
+
+        PriceReference::create([
+            'commodity_id' => $commodity->id,
+            'price' => 40000,
+            'market_location' => 'Rata-rata Nasional',
+            'source' => 'PIHPS Bank Indonesia (bi.go.id)',
+            'recorded_at' => now()->toDateString(),
+        ]);
+
+        // Batas sah adalah 36.000 (-10%) sampai 44.000 (+10%)
+        // 1. Terlalu murah (-11% -> 35.500) ditolak saat create listing
+        $this->actingAs($budi)->post(route('farmbridge.create-listing'), [
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Terlalu Murah',
+            'price_per_unit' => 35500,
+            'initial_quantity' => 20,
+        ])->assertSessionHas('error');
+        $this->assertNull(ProductListing::where('title', 'Produk Terlalu Murah')->first());
+
+        // 2. Terlalu mahal (+11% -> 44.500) ditolak saat create listing
+        $this->actingAs($budi)->post(route('farmbridge.create-listing'), [
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Terlalu Mahal',
+            'price_per_unit' => 44500,
+            'initial_quantity' => 20,
+        ])->assertSessionHas('error');
+        $this->assertNull(ProductListing::where('title', 'Produk Terlalu Mahal')->first());
+
+        // 3. Tepat batas bawah 36.000 (-10%) diterima saat create, dan tepat batas atas 44.000 (+10%) diterima saat update
+        $this->actingAs($budi)->post(route('farmbridge.create-listing'), [
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Batas Bawah Sah',
+            'price_per_unit' => 36000,
+            'initial_quantity' => 20,
+        ])->assertSessionHas('success');
+
+        $listing = ProductListing::where('title', 'Produk Batas Bawah Sah')->firstOrFail();
+
+        $this->actingAs($budi)->post(route('farmbridge.update-listing'), [
+            'listing_id' => $listing->id,
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Batas Atas Sah',
+            'price_per_unit' => 45000, // melebihi +10%
+            'available_quantity' => 20,
+            'status' => 'active',
+        ])->assertSessionHas('error');
+        $this->assertEquals(36000, (float) $listing->fresh()->price_per_unit);
+
+        $this->actingAs($budi)->post(route('farmbridge.update-listing'), [
+            'listing_id' => $listing->id,
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Batas Atas Sah',
+            'price_per_unit' => 44000,
+            'available_quantity' => 20,
+            'status' => 'active',
+        ])->assertSessionHas('success');
+        $this->assertEquals(44000, (float) $listing->fresh()->price_per_unit);
+
+        // 4. Batas ±10% juga berlaku pada target_price Rencana Panen (create & update)
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_id' => $commodity->id,
+            'estimated_quantity' => 50,
+            'target_price' => 49000,
+            'estimated_harvest_date' => now()->addDays(5)->toDateString(),
+        ])->assertSessionHas('error');
+
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_id' => $commodity->id,
+            'estimated_quantity' => 50,
+            'target_price' => 42000,
+            'estimated_harvest_date' => now()->addDays(5)->toDateString(),
+        ])->assertSessionHas('success');
+
+        $plan = HarvestPlan::where('farmer_id', $budi->id)->where('commodity_id', $commodity->id)->firstOrFail();
+
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.update'), [
+            'harvest_plan_id' => $plan->id,
+            'commodity_id' => $commodity->id,
+            'estimated_quantity' => 50,
+            'available_quantity' => 50,
+            'target_price' => 30000,
+            'estimated_harvest_date' => now()->addDays(5)->toDateString(),
+            'status' => 'published',
+        ])->assertSessionHas('error');
+        $this->assertEquals(42000, (float) $plan->fresh()->target_price);
+    }
+
+    public function test_bi_pihps_live_sync_endpoint_updates_market_price_references(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $syncDate = now()->format('d/m/Y');
+        $isoDate = now()->toDateString();
+
+        Http::fake([
+            'www.bi.go.id/*' => Http::response([
+                'data' => [
+                    [
+                        'no' => 6,
+                        'name' => 'Cabai Merah Keriting ',
+                        'level' => 2,
+                        $syncDate => '88,500',
+                    ],
+                    [
+                        'no' => 2,
+                        'name' => 'Bawang Merah Ukuran Sedang',
+                        'level' => 2,
+                        $syncDate => '42,750',
+                    ],
+                    [
+                        'no' => 7,
+                        'name' => 'Cabai Rawit Merah',
+                        'level' => 2,
+                        $syncDate => '105,200',
+                    ],
+                    [
+                        'no' => 11,
+                        'name' => 'Daging Ayam Ras Segar',
+                        'level' => 2,
+                        $syncDate => '40,800',
+                    ],
+                    [
+                        'no' => 12,
+                        'name' => 'Minyak Goreng Curah',
+                        'level' => 2,
+                        $syncDate => '20,050',
+                    ],
+                    [
+                        'no' => 13,
+                        'name' => 'Gula Pasir Lokal',
+                        'level' => 2,
+                        $syncDate => '19,800',
+                    ],
+                    [
+                        'no' => 14,
+                        'name' => 'Telur Ayam Ras Segar',
+                        'level' => 2,
+                        $syncDate => '30,550',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        // Petani dan Pembeli tidak boleh memicu sinkronisasi harga & tidak melihat tombol perbarui di dashboard
+        $this->actingAs($budi)->get('/')->assertDontSee(route('farmbridge.pihps.sync'), false);
+        $this->actingAs($buyer)->get('/')->assertDontSee(route('farmbridge.pihps.sync'), false);
+
+        $this->actingAs($budi)
+            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
+            ->assertSessionHas('error');
+        $this->actingAs($buyer)
+            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
+            ->assertSessionHas('error');
+
+        // Hanya Admin yang dapat melihat tombol & memicu sinkronisasi PIHPS Bank Indonesia
+        $this->actingAs($admin)->get('/')->assertSee(route('farmbridge.pihps.sync'), false);
+
+        $this->actingAs($admin)
+            ->post(route('farmbridge.pihps.sync'), ['_tab' => 'prices'])
+            ->assertSessionHas('success');
+
+        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
+        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
+            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+            ->whereDate('recorded_at', $isoDate)
+            ->first();
+        $this->assertNotNull($cabaiRef);
+        $this->assertEquals(88500, (float) $cabaiRef->price);
+
+        $bawang = Commodity::where('name', 'Bawang Merah Brebes')->firstOrFail();
+        $bawangRef = PriceReference::where('commodity_id', $bawang->id)
+            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+            ->whereDate('recorded_at', $isoDate)
+            ->first();
+        $this->assertNotNull($bawangRef);
+        $this->assertEquals(42750, (float) $bawangRef->price);
+
+        $rawit = Commodity::where('name', 'Cabai Rawit Merah')->first();
+        $this->assertNotNull($rawit);
+        $rawitRef = PriceReference::where('commodity_id', $rawit->id)
+            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+            ->whereDate('recorded_at', $isoDate)
+            ->first();
+        $this->assertNotNull($rawitRef);
+        $this->assertEquals(105200, (float) $rawitRef->price);
+
+        // Komoditas non-hasil panen (daging, minyak, gula, telur) tidak ikut disinkronkan
+        foreach (['Daging Ayam Ras', 'Minyak Goreng Curah', 'Gula Pasir Lokal', 'Telur Ayam Ras'] as $excludedName) {
+            $excludedCommodity = Commodity::where('name', $excludedName)->first();
+            if ($excludedCommodity) {
+                $this->assertNull(
+                    PriceReference::where('commodity_id', $excludedCommodity->id)
+                        ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+                        ->first()
+                );
+            }
+        }
+    }
+
+    public function test_dynamic_qris_embeds_exact_checkout_amount_on_payment_page(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $commodity = Commodity::create([
+            'name' => 'Komoditas QRIS Dinamis Uji',
+            'slug' => 'komoditas-qris-dinamis-uji-' . uniqid(),
+            'unit' => 'kg',
+            'is_active' => true,
+        ]);
+
+        $listing = ProductListing::create([
+            'farmer_id' => $budi->id,
+            'commodity_id' => $commodity->id,
+            'title' => 'Cabai QRIS Dinamis Nominal',
+            'price_per_unit' => 19400,
+            'initial_quantity' => 10,
+            'available_quantity' => 10,
+            'harvest_date' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // Checkout 3 unit x 19.400 = 58.200 via QRIS
+        $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 3,
+            'delivery_address' => 'Jl. Asia Afrika No. 10 Bandung',
+            'payment_method' => 'qris',
+        ])->assertRedirect();
+
+        $payment = Payment::latest('id')->firstOrFail();
+        $this->assertEquals(58200, (float) $payment->amount);
+
+        $qrisService = app(QrisService::class);
+        $payload = $qrisService->generateDynamicPayload((float) $payment->amount);
+        $tags = $qrisService->parseTlvMap($payload);
+
+        // Point of Initiation Method harus '12' (Dynamic QRIS) & Tag '54' tepat 58200 & CRC16 valid
+        $this->assertSame('12', $tags['01'] ?? null);
+        $this->assertSame('58200', $tags['54'] ?? null);
+        $this->assertSame($tags['63'] ?? '', $qrisService->crc16CcittFalse(substr($payload, 0, -4)));
+
+        $page = $this->actingAs($buyer)->get(route('farmbridge.payments.show', $payment));
+        $page->assertStatus(200);
+        $page->assertSee('data:image/svg+xml;base64,', false);
+        $page->assertSee('Nominal Rp58.200 terisi otomatis');
     }
 }

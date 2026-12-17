@@ -1418,7 +1418,7 @@
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-xs text-ink-muted">
                             <thead class="border-b border-line text-ink font-bold">
-                                <tr><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Komoditas</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Harga</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Pasar</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Tanggal</th></tr>
+                                <tr><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Komoditas</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Harga</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Pasar</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Sumber</th><th class="py-3 px-3 sm:px-4 whitespace-nowrap">Tanggal</th></tr>
                             </thead>
                             <tbody class="divide-y divide-line/70">
                                 @foreach($priceReferences as $ref)
@@ -1426,6 +1426,7 @@
                                         <td class="py-3 px-3 sm:px-4 font-bold text-ink whitespace-nowrap">{{ $ref->commodity->name }} ({{ $ref->commodity->unit }})</td>
                                         <td class="py-3 px-3 sm:px-4 font-display font-extrabold text-brand tabular-nums whitespace-nowrap">Rp {{ number_format($ref->price, 0, ',', '.') }}</td>
                                         <td class="py-3 px-3 sm:px-4 whitespace-nowrap">{{ $ref->market_location }}</td>
+                                        <td class="py-3 px-3 sm:px-4 whitespace-nowrap text-[11px] {{ str_contains(strtolower($ref->source), 'bank indonesia') ? 'font-semibold text-brand' : '' }}">{{ $ref->source }}</td>
                                         <td class="py-3 px-3 sm:px-4 font-mono whitespace-nowrap">{{ $ref->recorded_at }}</td>
                                     </tr>
                                 @endforeach
