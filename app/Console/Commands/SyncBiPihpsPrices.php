@@ -4,17 +4,20 @@ namespace App\Console\Commands;
 
 use App\Services\BiPihpsService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
 class SyncBiPihpsPrices extends Command
 {
     protected $signature = 'pihps:sync
+                            {--export : Simpan hasil tarikan PIHPS ke file JSON untuk di-upload di halaman Admin}
+                            {--output= : Lokasi file JSON output (default storage/app/pihps-prices.json)}
                             {--push : Kirim hasil tarikan PIHPS dari laptop ke server target (memakai PIHPS_PUSH_URL di .env atau --url)}
                             {--url= : URL dasar website server target, misal https://segaria.domcloud.dev}
                             {--token= : Token sinkronisasi (default memakai PIHPS_SYNC_TOKEN di .env)}
-                            {--remote-only : Hanya kirim ke server target tanpa memperbarui database lokal}';
+                            {--remote-only : Hanya ekspor/kirim ke server target tanpa memperbarui database lokal}';
 
-    protected $description = 'Sinkronkan referensi harga pangan langsung dari situs resmi PIHPS Bank Indonesia (bi.go.id) dan opsional push ke server remote';
+    protected $description = 'Sinkronkan referensi harga pangan langsung dari situs resmi PIHPS Bank Indonesia (bi.go.id) serta ekspor JSON / push ke server remote';
 
     public function handle(BiPihpsService $biPihpsService): int
     {
@@ -25,6 +28,12 @@ class SyncBiPihpsPrices extends Command
         }
 
         $items = $fetched['items'];
+        $payloadItems = array_map(fn (array $item) => [
+            'name' => $item['name'],
+            'unit' => $item['unit'],
+            'price' => $item['price'],
+            'date' => $item['date'],
+        ], $items);
 
         if (!$this->option('remote-only')) {
             $localResult = $biPihpsService->applyPriceItems($items);
@@ -33,6 +42,18 @@ class SyncBiPihpsPrices extends Command
                 return self::FAILURE;
             }
             $this->info('[Lokal] ' . $localResult['message']);
+        }
+
+        if ($this->option('export') || !empty($this->option('output'))) {
+            $outputPath = (string) ($this->option('output') ?: storage_path('app/pihps-prices.json'));
+            File::ensureDirectoryExists(dirname($outputPath));
+            File::put($outputPath, json_encode([
+                'exported_at' => now()->toIso8601String(),
+                'source' => BiPihpsService::SOURCE_LABEL,
+                'items' => $payloadItems,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+            $this->info('[Export] ' . count($payloadItems) . " komoditas tersimpan ke: {$outputPath}");
         }
 
         $shouldPush = $this->option('push') || !empty($this->option('url'));
@@ -51,13 +72,6 @@ class SyncBiPihpsPrices extends Command
             }
 
             $endpoint = $targetUrl . '/api/pihps/push';
-            $payloadItems = array_map(fn (array $item) => [
-                'name' => $item['name'],
-                'unit' => $item['unit'],
-                'price' => $item['price'],
-                'date' => $item['date'],
-            ], $items);
-
             $response = Http::timeout(20)
                 ->acceptJson()
                 ->withHeaders(['X-Pihps-Token' => $token])

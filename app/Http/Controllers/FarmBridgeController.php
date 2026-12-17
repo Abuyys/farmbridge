@@ -2635,6 +2635,43 @@ class FarmBridgeController extends Controller
     }
 
     /**
+     * Admin: Import harga PIHPS dari file JSON (atau teks JSON) hasil export laptop Indonesia
+     */
+    public function importBiPihps(Request $request, BiPihpsService $biPihpsService)
+    {
+        session()->flash('active_tab', $request->input('_tab', 'prices'));
+
+        $request->validate([
+            'pihps_file' => 'nullable|required_without:pihps_json|file|mimes:json,txt|max:1024',
+            'pihps_json' => 'nullable|required_without:pihps_file|string',
+        ]);
+
+        $rawJson = $request->hasFile('pihps_file')
+            ? (string) file_get_contents($request->file('pihps_file')->getRealPath())
+            : (string) $request->input('pihps_json', '');
+
+        $decoded = json_decode($rawJson, true);
+        if (!is_array($decoded)) {
+            return redirect()->back()->with('error', 'Format file/teks JSON PIHPS tidak valid.');
+        }
+
+        $items = isset($decoded['items']) && is_array($decoded['items'])
+            ? $decoded['items']
+            : (array_is_list($decoded) ? $decoded : []);
+
+        if (empty($items)) {
+            return redirect()->back()->with('error', 'Data harga komoditas (items) di dalam JSON kosong.');
+        }
+
+        $result = $biPihpsService->applyPriceItems($items);
+        if (!($result['ok'] ?? false)) {
+            return redirect()->back()->with('error', $result['message'] ?? 'Gagal mengimpor harga PIHPS dari JSON.');
+        }
+
+        return redirect()->back()->with('success', $result['message']);
+    }
+
+    /**
      * Admin: Aktifkan / Nonaktifkan barang di halaman Marketplace
      */
     public function toggleListingStatus(Request $request)

@@ -2013,4 +2013,69 @@ class CollectiveOrderWorkflowTest extends TestCase
                 && $request->data()['items'][0]['price'] === 91450;
         });
     }
+
+    public function test_pihps_sync_can_export_json_and_admin_can_import_it(): void
+    {
+        $admin = User::where('email', 'admin@farmbridge.com')->firstOrFail();
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $syncDate = now()->format('d/m/Y');
+        $isoDate = now()->toDateString();
+        $exportPath = storage_path('app/test-pihps-export.json');
+        if (File::exists($exportPath)) {
+            File::delete($exportPath);
+        }
+
+        Http::fake([
+            'www.bi.go.id/*' => Http::response([
+                'data' => [
+                    [
+                        'no' => 6,
+                        'name' => 'Cabai Merah Keriting ',
+                        'level' => 2,
+                        $syncDate => '92,300',
+                    ],
+                    [
+                        'no' => 2,
+                        'name' => 'Bawang Merah Ukuran Sedang',
+                        'level' => 2,
+                        $syncDate => '43,900',
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        // 1. Export JSON dari command artisan
+        $this->artisan('pihps:sync', [
+            '--export' => true,
+            '--output' => $exportPath,
+            '--remote-only' => true,
+        ])->assertExitCode(0);
+
+        $this->assertTrue(File::exists($exportPath));
+        $jsonContent = File::get($exportPath);
+
+        // 2. Petani dilarang mengunggah JSON harga PIHPS
+        $jsonUploadForbidden = UploadedFile::fake()->createWithContent('pihps-prices.json', $jsonContent);
+        $this->actingAs($budi)->post(route('farmbridge.pihps.import'), [
+            'pihps_file' => $jsonUploadForbidden,
+        ])->assertSessionHas('error');
+
+        // 3. Admin dapat mengunggah JSON hasil export & harga langsung terupdate
+        $jsonUploadAdmin = UploadedFile::fake()->createWithContent('pihps-prices.json', $jsonContent);
+        $this->actingAs($admin)->post(route('farmbridge.pihps.import'), [
+            'pihps_file' => $jsonUploadAdmin,
+            '_tab' => 'prices',
+        ])->assertSessionHas('success');
+
+        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
+        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
+            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+            ->whereDate('recorded_at', $isoDate)
+            ->firstOrFail();
+        $this->assertEquals(92300, (float) $cabaiRef->price);
+
+        $this->actingAs($admin)->get('/')->assertSee(route('farmbridge.pihps.import'), false);
+
+        File::delete($exportPath);
+    }
 }
