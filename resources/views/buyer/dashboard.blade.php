@@ -201,6 +201,8 @@
           cartModal: false,
           checkoutSummaryModal: false,
           newDemandModal: false,
+          cancelOrderModal: false,
+          cancelOrderTarget: null,
           selectedProduct: null,
           buyQty: 10,
           cartItems: [],
@@ -340,12 +342,17 @@
               this.cartModal = false;
               this.checkoutSummaryModal = true;
           },
+          openCancelOrderConfirm(itemData) {
+              this.cancelOrderTarget = itemData;
+              this.cancelOrderModal = true;
+          },
           closeAllModals() {
               this.detailModal = false;
               this.buyModal = false;
               this.cartModal = false;
               this.checkoutSummaryModal = false;
               this.newDemandModal = false;
+              this.cancelOrderModal = false;
           },
           get pageTitle() {
               const titles = {
@@ -1240,11 +1247,34 @@
                                                     @endif
                                                 </div>
                                                 @if(!$isCancelled)
-                                                    <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
-                                                        @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Cair'] as $idx => $label)
+                                                    <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold pt-2.5 border-t border-line/60 text-center">
+                                                        @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Selesai'] as $idx => $label)
                                                             @php $done = $cStep >= ($idx + 1); @endphp
                                                             <div class="flex flex-col items-center gap-1">
-                                                                <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
+                                                                <span class="w-7 h-7 rounded-full {{ $done ? 'bg-brand text-white shadow-2xs' : 'bg-surface border border-line text-ink-muted' }} flex items-center justify-center transition-colors">
+                                                                    @if($idx === 0)
+                                                                        <!-- Kardus -->
+                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+                                                                        </svg>
+                                                                    @elseif($idx === 1)
+                                                                        <!-- Truk -->
+                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+                                                                        </svg>
+                                                                    @elseif($idx === 2)
+                                                                        <!-- Tangan menadah kardus -->
+                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l4 2.2v4.3L12 11.7 8 9.5V5.2L12 3zM8 5.2l4 2.2 4-2.2M12 7.4v4.3" />
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 15.5h3v5h-3v-5zm3 .7h4.5a1.4 1.4 0 011.4 1.4c0 .5-.3.9-.8 1.1M5.5 19.6l8.3.7a2.5 2.5 0 001.9-.6l3.8-3.4a1.3 1.3 0 00-1.8-1.9l-2.9 2.3H11" />
+                                                                        </svg>
+                                                                    @else
+                                                                        <!-- Ceklis Selesai -->
+                                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                                                                        </svg>
+                                                                    @endif
+                                                                </span>
                                                                 <span class="{{ $done ? 'text-ink' : 'text-ink-muted' }}">{{ $label }}</span>
                                                             </div>
                                                         @endforeach
@@ -1524,14 +1554,16 @@
                                                         </button>
                                                     @endif
                                                     @if(in_array($it->status, ['pending', 'packing'], true))
-                                                        <form action="{{ route('farmbridge.cancel-order-item') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
-                                                            @csrf
-                                                            <input type="hidden" name="order_item_id" value="{{ $it->id }}">
-                                                            <input type="hidden" name="_tab" value="my_activity">
-                                                            <button type="submit" :disabled="loading" class="px-3.5 py-1.5 rounded-full text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer disabled:opacity-60">
-                                                                <span x-text="loading ? '...' : 'Batalkan Pesanan'"></span>
-                                                            </button>
-                                                        </form>
+                                                        <button type="button"
+                                                                @click="openCancelOrderConfirm(@js([
+                                                                    'id' => $it->id,
+                                                                    'order_code' => $ord->order_code,
+                                                                    'title' => ($it->quantity . ' ' . ($it->productListing->commodity->unit ?? 'kg') . ' ' . ($it->productListing->title ?? 'Produk')),
+                                                                    'subtotal' => (float) $it->subtotal,
+                                                                ]))"
+                                                                class="px-3.5 py-1.5 rounded-full text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer">
+                                                            Batalkan Pesanan
+                                                        </button>
                                                     @elseif($it->status === 'shipped')
                                                         <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                                             @csrf<input type="hidden" name="order_item_id" value="{{ $it->id }}"><input type="hidden" name="_tab" value="my_activity">
@@ -1545,11 +1577,34 @@
                                                 </div>
                                             </div>
                                             @if(!in_array($it->status, ['pending', 'cancelled'], true))
-                                                <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
-                                                    @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Cair'] as $idx => $label)
+                                                <div class="grid grid-cols-4 gap-1.5 text-[10px] font-bold pt-2.5 border-t border-line/60 text-center">
+                                                    @foreach(['Dikemas', 'Dikirim', 'Diterima', 'Selesai'] as $idx => $label)
                                                         @php $done = $step >= ($idx + 1); @endphp
                                                         <div class="flex flex-col items-center gap-1">
-                                                            <span class="w-4 h-4 rounded-full {{ $done ? 'bg-brand text-white' : 'bg-line text-ink-muted' }} flex items-center justify-center text-[9px]">{{ $idx + 1 }}</span>
+                                                            <span class="w-8 h-8 rounded-full {{ $done ? 'bg-brand text-white shadow-2xs' : 'bg-surface border border-line text-ink-muted' }} flex items-center justify-center transition-colors">
+                                                                @if($idx === 0)
+                                                                    <!-- Icon Kardus (Dikemas) -->
+                                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+                                                                    </svg>
+                                                                @elseif($idx === 1)
+                                                                    <!-- Icon Truk (Dikirim) -->
+                                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
+                                                                    </svg>
+                                                                @elseif($idx === 2)
+                                                                    <!-- Icon Tangan Menadah Kardus (Diterima) -->
+                                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l4 2.2v4.3L12 11.7 8 9.5V5.2L12 3zM8 5.2l4 2.2 4-2.2M12 7.4v4.3" />
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 15.5h3v5h-3v-5zm3 .7h4.5a1.4 1.4 0 011.4 1.4c0 .5-.3.9-.8 1.1M5.5 19.6l8.3.7a2.5 2.5 0 001.9-.6l3.8-3.4a1.3 1.3 0 00-1.8-1.9l-2.9 2.3H11" />
+                                                                    </svg>
+                                                                @else
+                                                                    <!-- Icon Ceklis (Selesai) -->
+                                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                                                                    </svg>
+                                                                @endif
+                                                            </span>
                                                             <span class="{{ $done ? 'text-ink' : 'text-ink-muted' }}">{{ $label }}</span>
                                                         </div>
                                                     @endforeach
@@ -2138,6 +2193,57 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- MODAL 6: KONFIRMASI BATALKAN PESANAN (IYA / TIDAK) -->
+    <div x-show="cancelOrderModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
+        <div @click="cancelOrderModal = false" class="fixed inset-0 bg-ink/45 backdrop-blur-xs"></div>
+        <div x-show="cancelOrderModal" x-transition
+             class="relative bg-surface rounded-3xl border border-line shadow-2xl w-full max-w-sm max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-5 py-4 border-b border-line/80 flex items-center justify-between gap-3 bg-surface">
+                <h3 class="font-display font-extrabold text-base text-ink">Konfirmasi Pembatalan</h3>
+                <button type="button" @click="cancelOrderModal = false"
+                        class="w-8 h-8 rounded-full hover:bg-ground text-ink-muted hover:text-ink flex items-center justify-center font-bold text-xl cursor-pointer shrink-0"
+                        aria-label="Tutup">&times;</button>
+            </div>
+            <template x-if="cancelOrderTarget">
+                <form action="{{ route('farmbridge.cancel-order-item') }}" method="POST"
+                      class="flex flex-col flex-1 min-h-0 overflow-hidden"
+                      x-data="{ loading: false }" @submit="loading = true">
+                    @csrf
+                    <input type="hidden" name="order_item_id" :value="cancelOrderTarget.id">
+                    <input type="hidden" name="_tab" value="my_activity">
+
+                    <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3 text-xs">
+                        <div class="w-11 h-11 rounded-2xl bg-coral-soft text-coral flex items-center justify-center mx-auto">
+                            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+                            </svg>
+                        </div>
+                        <p class="text-center font-bold text-sm text-ink">
+                            Apakah Anda yakin ingin membatalkan pesanan ini?
+                        </p>
+                        <div class="rounded-2xl bg-ground p-3.5 space-y-1 border border-line/70">
+                            <div class="font-bold text-ink" x-text="cancelOrderTarget.title"></div>
+                            <div class="text-ink-muted" x-text="cancelOrderTarget.order_code + ' · Rp ' + Number(cancelOrderTarget.subtotal || 0).toLocaleString('id-ID')"></div>
+                        </div>
+                    </div>
+
+                    <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface grid grid-cols-2 gap-2.5">
+                        <button type="button"
+                                @click="cancelOrderModal = false"
+                                class="w-full py-2.5 px-4 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink border border-line cursor-pointer">
+                            Tidak
+                        </button>
+                        <button type="submit"
+                                :disabled="loading"
+                                class="w-full py-2.5 px-4 rounded-full text-xs font-bold text-white bg-coral hover:bg-red-700 cursor-pointer disabled:opacity-60">
+                            <span x-text="loading ? 'Memproses...' : 'Iya'"></span>
+                        </button>
+                    </div>
+                </form>
+            </template>
         </div>
     </div>
 </body>
