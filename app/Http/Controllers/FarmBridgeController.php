@@ -353,7 +353,8 @@ class FarmBridgeController extends Controller
         }
 
         if ($currentUser && in_array($currentRole, ['farmer', 'admin'], true)) {
-            $incomingOrders = OrderItem::with(['order.buyer.buyerProfile', 'productListing.commodity'])
+            $incomingOrders = OrderItem::with(['order.buyer.buyerProfile', 'order.payment', 'productListing.commodity'])
+                ->where('status', '!=', 'pending')
                 ->whereHas('productListing', function ($q) use ($currentUser) {
                     $q->withTrashed()->where('farmer_id', $currentUser->id);
                 })
@@ -555,10 +556,11 @@ class FarmBridgeController extends Controller
 
         $buyer = Auth::user();
         $qty = (float) $request->quantity;
-        $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $paymentMethod = $request->input('payment_method', 'qris');
+        $isOnlinePayment = in_array($paymentMethod, Payment::ONLINE_METHODS, true);
         $deliveryNotes = $request->filled('delivery_notes') ? trim((string) $request->delivery_notes) : null;
 
-        $result = DB::transaction(function () use ($request, $qty, $buyer, $paymentMethod, $deliveryNotes) {
+        $result = DB::transaction(function () use ($request, $qty, $buyer, $paymentMethod, $isOnlinePayment, $deliveryNotes) {
             $product = ProductListing::with('commodity')
                 ->where('id', $request->product_id)
                 ->lockForUpdate()
@@ -569,6 +571,7 @@ class FarmBridgeController extends Controller
             }
 
             $subtotal = $qty * $product->price_per_unit;
+            $initialStatus = $isOnlinePayment ? 'pending' : 'packing';
 
             $order = Order::create([
                 'buyer_id' => $buyer->id,
@@ -577,7 +580,7 @@ class FarmBridgeController extends Controller
                 'total_amount' => $subtotal,
                 'delivery_address' => $request->delivery_address,
                 'delivery_notes' => $deliveryNotes,
-                'status' => 'packing',
+                'status' => $initialStatus,
             ]);
 
             OrderItem::create([
@@ -586,8 +589,8 @@ class FarmBridgeController extends Controller
                 'quantity' => $qty,
                 'unit_price' => $product->price_per_unit,
                 'subtotal' => $subtotal,
-                'status' => 'packing',
-                'packed_at' => now(),
+                'status' => $initialStatus,
+                'packed_at' => $isOnlinePayment ? null : now(),
             ]);
 
             $payment = Payment::create([
@@ -597,8 +600,9 @@ class FarmBridgeController extends Controller
                 'amount' => $subtotal,
                 'payment_type' => 'marketplace',
                 'payment_method' => $paymentMethod,
-                'status' => 'paid',
-                'paid_at' => now(),
+                'status' => $isOnlinePayment ? 'pending' : 'paid',
+                'paid_at' => $isOnlinePayment ? null : now(),
+                'expires_at' => $isOnlinePayment ? now()->addHours(24) : null,
             ]);
 
             $product->available_quantity -= $qty;
@@ -625,7 +629,14 @@ class FarmBridgeController extends Controller
         }
 
         $product = $result['product'];
-        $methodLabel = $result['payment']->payment_method_label;
+        $payment = $result['payment'];
+        $methodLabel = $payment->payment_method_label;
+
+        if ($isOnlinePayment) {
+            return redirect()->route('farmbridge.payments.show', $payment)
+                ->with('success', "Pesanan dibuat! Silakan selesaikan pembayaran via {$methodLabel} sebelum jatuh tempo.");
+        }
+
         return redirect()->back()->with('success', "Pembelian {$qty} {$product->commodity->unit} {$product->title} via {$methodLabel} berhasil! Pesanan langsung masuk ke daftar pembelian petani (status Sedang Dikemas).");
     }
 
@@ -749,10 +760,11 @@ class FarmBridgeController extends Controller
         }
 
         $buyer = Auth::user();
-        $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $paymentMethod = $request->input('payment_method', 'qris');
+        $isOnlinePayment = in_array($paymentMethod, Payment::ONLINE_METHODS, true);
         $deliveryNotes = $request->filled('delivery_notes') ? trim((string) $request->delivery_notes) : null;
 
-        $result = DB::transaction(function () use ($cart, $request, $buyer, $paymentMethod, $deliveryNotes) {
+        $result = DB::transaction(function () use ($cart, $request, $buyer, $paymentMethod, $isOnlinePayment, $deliveryNotes) {
             $lockedItems = [];
             $grandTotal = 0.0;
 
@@ -785,6 +797,8 @@ class FarmBridgeController extends Controller
                 return ['ok' => false, 'message' => 'Tidak ada produk valid di keranjang belanja.'];
             }
 
+            $initialStatus = $isOnlinePayment ? 'pending' : 'packing';
+
             $order = Order::create([
                 'buyer_id' => $buyer->id,
                 'order_code' => 'ORD-' . date('Ymd') . '-' . strtoupper(Str::random(5)),
@@ -792,7 +806,7 @@ class FarmBridgeController extends Controller
                 'total_amount' => $grandTotal,
                 'delivery_address' => $request->delivery_address,
                 'delivery_notes' => $deliveryNotes,
-                'status' => 'packing',
+                'status' => $initialStatus,
             ]);
 
             foreach ($lockedItems as $entry) {
@@ -803,8 +817,8 @@ class FarmBridgeController extends Controller
                     'quantity' => $entry['qty'],
                     'unit_price' => $product->price_per_unit,
                     'subtotal' => $entry['subtotal'],
-                    'status' => 'packing',
-                    'packed_at' => now(),
+                    'status' => $initialStatus,
+                    'packed_at' => $isOnlinePayment ? null : now(),
                 ]);
 
                 $product->available_quantity -= $entry['qty'];
@@ -830,8 +844,9 @@ class FarmBridgeController extends Controller
                 'amount' => $grandTotal,
                 'payment_type' => 'marketplace',
                 'payment_method' => $paymentMethod,
-                'status' => 'paid',
-                'paid_at' => now(),
+                'status' => $isOnlinePayment ? 'pending' : 'paid',
+                'paid_at' => $isOnlinePayment ? null : now(),
+                'expires_at' => $isOnlinePayment ? now()->addHours(24) : null,
             ]);
 
             return ['ok' => true, 'order' => $order, 'count' => count($lockedItems), 'payment' => $payment];
@@ -855,7 +870,14 @@ class FarmBridgeController extends Controller
         }
 
         $formatted = number_format($result['order']->total_amount, 0, ',', '.');
-        $methodLabel = $result['payment']->payment_method_label;
+        $payment = $result['payment'];
+        $methodLabel = $payment->payment_method_label;
+
+        if ($isOnlinePayment) {
+            return redirect()->route('farmbridge.payments.show', $payment)
+                ->with('success', "Pesanan {$result['order']->order_code} (Rp {$formatted}) dibuat! Silakan selesaikan pembayaran via {$methodLabel}.");
+        }
+
         return redirect()->back()->with('success', "Checkout {$result['count']} produk via {$methodLabel} berhasil ({$result['order']->order_code}, Total Rp {$formatted})! Pesanan masuk ke Petani sebagai Sedang Dikemas.");
     }
 
@@ -922,15 +944,16 @@ class FarmBridgeController extends Controller
                 return ['ok' => false, 'message' => 'Anda hanya dapat membatalkan pesanan milik Anda sendiri.'];
             }
 
-            if ($orderItem->status !== 'packing') {
+            if (!in_array($orderItem->status, ['pending', 'packing'], true)) {
                 return ['ok' => false, 'message' => 'Pesanan tidak dapat dibatalkan karena barang sudah dikirim atau sudah diproses lebih lanjut.'];
             }
 
+            $wasPending = $orderItem->status === 'pending';
             $reason = trim((string) $request->input('reason', '')) ?: 'Dibatalkan oleh pembeli sebelum pengiriman.';
             $orderItem->status = 'cancelled';
             $orderItem->cancelled_at = now();
             $orderItem->cancellation_reason = $reason;
-            $orderItem->farmer_seen_cancelled_at = null;
+            $orderItem->farmer_seen_cancelled_at = $wasPending ? now() : null;
             $orderItem->save();
 
             // Kembalikan stok produk dan stok Rencana Panen bila masih aktif
@@ -968,7 +991,7 @@ class FarmBridgeController extends Controller
             }
             $order->save();
 
-            // Catat refund otomatis apabila order sudah dibayar
+            // Catat refund otomatis apabila order sudah dibayar, atau tutup pembayaran pending yang dibatalkan
             $payment = $order->payment;
             if ($payment && in_array($payment->status, ['paid', 'partially_refunded'], true)) {
                 $productTitle = $product?->title ?? 'Produk Marketplace';
@@ -982,6 +1005,14 @@ class FarmBridgeController extends Controller
                 ]);
 
                 $payment->status = $order->status === 'cancelled' ? 'refunded' : 'partially_refunded';
+                $payment->save();
+            } elseif ($payment && $payment->status === 'pending') {
+                $activeSubtotal = (float) $order->items()->where('status', '!=', 'cancelled')->sum('subtotal');
+                if ($activeSubtotal <= 0) {
+                    $payment->status = 'failed';
+                } else {
+                    $payment->amount = $activeSubtotal;
+                }
                 $payment->save();
             }
 
@@ -1389,22 +1420,30 @@ class FarmBridgeController extends Controller
     }
 
     /**
-     * Simpan file foto produk ke public/uploads/products dan hapus foto lama bila ada
+     * Simpan file foto publik ke subfolder public/uploads/<folder> dan hapus foto lama bila ada
      */
-    private function storeProductImage(UploadedFile $file, ?string $oldPath = null): string
+    private function storePublicImage(UploadedFile $file, string $folder, string $prefix, ?string $oldPath = null): string
     {
-        $directory = public_path('uploads/products');
+        $directory = public_path('uploads/' . trim($folder, '/'));
         File::ensureDirectoryExists($directory);
 
         $extension = $file->getClientOriginalExtension() ?: 'jpg';
-        $filename = 'prod-' . time() . '-' . Str::random(6) . '.' . strtolower($extension);
+        $filename = $prefix . '-' . time() . '-' . Str::random(6) . '.' . strtolower($extension);
         $file->move($directory, $filename);
 
         if ($oldPath && File::exists(public_path($oldPath))) {
             File::delete(public_path($oldPath));
         }
 
-        return 'uploads/products/' . $filename;
+        return 'uploads/' . trim($folder, '/') . '/' . $filename;
+    }
+
+    /**
+     * Simpan file foto produk ke public/uploads/products dan hapus foto lama bila ada
+     */
+    private function storeProductImage(UploadedFile $file, ?string $oldPath = null): string
+    {
+        return $this->storePublicImage($file, 'products', 'prod', $oldPath);
     }
 
     /**
@@ -1641,7 +1680,8 @@ class FarmBridgeController extends Controller
         ]);
 
         $buyer = Auth::user();
-        $paymentMethod = $request->input('payment_method', 'bank_transfer');
+        $paymentMethod = $request->input('payment_method', 'qris');
+        $isOnlinePayment = in_array($paymentMethod, Payment::ONLINE_METHODS, true);
 
         $commodity = $this->resolveOrCreateCommodity(
             $request->input('commodity_id'),
@@ -1656,7 +1696,7 @@ class FarmBridgeController extends Controller
         );
         $systemUnitPrice = $pricing['total_unit_price'];
 
-        $demand = DB::transaction(function () use ($request, $buyer, $commodity, $systemUnitPrice, $paymentMethod) {
+        $created = DB::transaction(function () use ($request, $buyer, $commodity, $systemUnitPrice, $paymentMethod, $isOnlinePayment) {
             $demand = BuyerDemand::create([
                 'buyer_id' => $buyer->id,
                 'commodity_id' => $commodity->id,
@@ -1677,20 +1717,23 @@ class FarmBridgeController extends Controller
                 'status' => 'collecting',
             ]);
 
-            Payment::create([
+            $payment = Payment::create([
                 'buyer_demand_id' => $demand->id,
                 'order_id' => null,
                 'payment_reference' => 'PAY-COL-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
                 'amount' => (float) $request->required_quantity * $systemUnitPrice,
                 'payment_type' => 'collective',
                 'payment_method' => $paymentMethod,
-                'status' => 'paid',
-                'paid_at' => now(),
+                'status' => $isOnlinePayment ? 'pending' : 'paid',
+                'paid_at' => $isOnlinePayment ? null : now(),
+                'expires_at' => $isOnlinePayment ? now()->addHours(24) : null,
             ]);
 
-            return $demand;
+            return ['demand' => $demand, 'payment' => $payment];
         });
 
+        $demand = $created['demand'];
+        $payment = $created['payment'];
         $this->computeMatchesForDemand($demand);
 
         $unitLabel = $commodity->unit ?? 'kg';
@@ -1698,6 +1741,11 @@ class FarmBridgeController extends Controller
         $marketFmt = number_format($pricing['market_price'], 0, ',', '.');
         $shipFmt = number_format($pricing['shipping_per_unit'], 0, ',', '.');
         $methodLabel = Payment::METHODS[$paymentMethod] ?? strtoupper($paymentMethod);
+
+        if ($isOnlinePayment) {
+            return redirect()->route('farmbridge.payments.show', $payment)
+                ->with('success', "Permintaan kolektif {$commodity->name} dipasang! Harga sistem Rp {$priceFmt}/{$unitLabel}. Silakan selesaikan pembayaran escrow via {$methodLabel}.");
+        }
 
         return redirect()->back()->with('success', "Permintaan kolektif {$commodity->name} dipasang via {$methodLabel}! Harga sistem Rp {$priceFmt}/{$unitLabel} (Acuan Pasar Rp {$marketFmt} + Ongkir Rp {$shipFmt}).");
     }
@@ -2138,19 +2186,34 @@ class FarmBridgeController extends Controller
         ]);
 
         $buyer = Auth::user();
-        $paymentMethod = $request->input('payment_method', 'bank_transfer');
-        $result = DB::transaction(function () use ($request, $buyer, $paymentMethod) {
+        $paymentMethod = $request->input('payment_method', 'qris');
+        $isOnlinePayment = in_array($paymentMethod, Payment::ONLINE_METHODS, true);
+        $result = DB::transaction(function () use ($request, $buyer, $paymentMethod, $isOnlinePayment) {
             $demand = BuyerDemand::with(['commodity', 'payment'])
                 ->where('id', $request->demand_id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($demand->buyer_id !== $buyer->id) {
+            if ($demand->buyer_id !== $buyer->id && !$buyer->isAdmin()) {
                 return ['ok' => false, 'message' => 'Anda hanya dapat membayar permintaan kolektif milik Anda sendiri.'];
             }
 
-            if ($demand->payment) {
+            if ($demand->payment && $demand->payment->status !== 'pending') {
                 return ['ok' => false, 'message' => 'Pembayaran untuk permintaan kolektif ini sudah tercatat.'];
+            }
+
+            if ($demand->payment && $demand->payment->status === 'pending') {
+                $existingPayment = $demand->payment;
+                $existingPayment->payment_method = $paymentMethod;
+                if (!$isOnlinePayment) {
+                    $existingPayment->status = 'paid';
+                    $existingPayment->paid_at = now();
+                    $existingPayment->expires_at = null;
+                } else {
+                    $existingPayment->expires_at = $existingPayment->expires_at ?? now()->addHours(24);
+                }
+                $existingPayment->save();
+                return ['ok' => true, 'payment' => $existingPayment];
             }
 
             $amount = (float) $demand->required_quantity * (float) $demand->buyer_price;
@@ -2161,8 +2224,9 @@ class FarmBridgeController extends Controller
                 'amount' => $amount,
                 'payment_type' => 'collective',
                 'payment_method' => $paymentMethod,
-                'status' => 'paid',
-                'paid_at' => now(),
+                'status' => $isOnlinePayment ? 'pending' : 'paid',
+                'paid_at' => $isOnlinePayment ? null : now(),
+                'expires_at' => $isOnlinePayment ? now()->addHours(24) : null,
             ]);
 
             return ['ok' => true, 'payment' => $payment];
@@ -2172,9 +2236,16 @@ class FarmBridgeController extends Controller
             return redirect()->back()->with('error', $result['message']);
         }
 
-        $formatted = number_format($result['payment']->amount, 0, ',', '.');
-        $methodLabel = $result['payment']->payment_method_label;
-        return redirect()->back()->with('success', "Pembayaran escrow kolektif Rp {$formatted} via {$methodLabel} berhasil dicatat ({$result['payment']->payment_reference}).");
+        $payment = $result['payment'];
+        $formatted = number_format($payment->amount, 0, ',', '.');
+        $methodLabel = $payment->payment_method_label;
+
+        if ($isOnlinePayment && $payment->status === 'pending') {
+            return redirect()->route('farmbridge.payments.show', $payment)
+                ->with('success', "Kode pembayaran escrow Rp {$formatted} via {$methodLabel} dibuat! Silakan selesaikan pembayaran.");
+        }
+
+        return redirect()->back()->with('success', "Pembayaran escrow kolektif Rp {$formatted} via {$methodLabel} berhasil dicatat ({$payment->payment_reference}).");
     }
 
     /**
@@ -2265,7 +2336,7 @@ class FarmBridgeController extends Controller
     private function reconcileDemandRefund(BuyerDemand $demand, float $unfulfilledQty): ?Refund
     {
         $payment = $demand->payment;
-        if (!$payment || $unfulfilledQty <= 0) {
+        if (!$payment || $unfulfilledQty <= 0 || !in_array($payment->status, ['paid', 'partially_refunded'], true)) {
             return null;
         }
 
@@ -2570,5 +2641,127 @@ class FarmBridgeController extends Controller
             'ok' => true,
             'messages' => $messages,
         ]);
+    }
+
+    /**
+     * Cek apakah user yang login berhak mengakses / melihat pembayaran ini
+     */
+    private function canAccessPayment(User $user, Payment $payment): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+        $ownerId = $payment->order?->buyer_id ?? $payment->buyerDemand?->buyer_id;
+        if ($ownerId === $user->id) {
+            return true;
+        }
+        if ($payment->order) {
+            return $payment->order->items->contains(fn ($it) => $it->productListing?->farmer_id === $user->id);
+        }
+        return false;
+    }
+
+    /**
+     * Halaman Kode Pembayaran (QRIS / Virtual Account / Transfer / E-Wallet) ala Shopee
+     * Menampilkan nominal, batas waktu kedaluwarsa, QRIS + Simpan Kode QR, & form upload bukti pembayaran
+     */
+    public function showPayment(Payment $payment)
+    {
+        $payment->load([
+            'order.items.productListing' => fn ($q) => $q->withTrashed()->with(['commodity', 'farmer.farmerProfile']),
+            'order.buyer.buyerProfile',
+            'buyerDemand.commodity',
+            'buyerDemand.buyer.buyerProfile',
+            'refunds',
+        ]);
+
+        $user = Auth::user();
+        if (!$this->canAccessPayment($user, $payment)) {
+            return redirect()->route('farmbridge.index')->with('error', 'Anda tidak memiliki akses ke halaman pembayaran ini.');
+        }
+
+        if ($payment->status === 'pending' && !$payment->expires_at) {
+            $payment->expires_at = ($payment->created_at ?? now())->copy()->addHours(24);
+            $payment->save();
+        }
+
+        return view('payments.show', compact('payment'));
+    }
+
+    /**
+     * Menyelesaikan pembayaran dari halaman Kode Pembayaran, menyimpan bukti ke database,
+     * dan mengubah pesanan dari pending menjadi packing (masuk ke Petani)
+     */
+    public function completePayment(Request $request, Payment $payment)
+    {
+        $user = Auth::user();
+        $payment->load(['order.items', 'buyerDemand']);
+
+        $ownerId = $payment->order?->buyer_id ?? $payment->buyerDemand?->buyer_id;
+        if ($ownerId !== $user->id && !$user->isAdmin()) {
+            return redirect()->route('farmbridge.index')->with('error', 'Hanya pembeli pemilik transaksi yang dapat menyelesaikan pembayaran ini.');
+        }
+
+        $request->validate([
+            'payment_proof' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
+            'proof_note' => 'nullable|string|max:255',
+        ]);
+
+        $result = DB::transaction(function () use ($request, $payment) {
+            $lockedPayment = Payment::with(['order.items', 'buyerDemand'])
+                ->where('id', $payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPayment->status === 'paid') {
+                return ['ok' => false, 'message' => 'Pembayaran ini sudah selesai sebelumnya.'];
+            }
+
+            if ($lockedPayment->status !== 'pending') {
+                return ['ok' => false, 'message' => 'Pembayaran ini tidak dalam status menunggu pembayaran.'];
+            }
+
+            $proofPath = $lockedPayment->proof_image_path;
+            if ($request->hasFile('payment_proof')) {
+                $proofPath = $this->storePublicImage($request->file('payment_proof'), 'payments', 'proof', $proofPath);
+            }
+
+            $proofNote = trim((string) $request->input('proof_note', ''));
+            if ($proofNote === '') {
+                $proofNote = "Bukti pembayaran {$lockedPayment->payment_method_label} tersimpan ({$lockedPayment->payment_reference})";
+            }
+
+            $lockedPayment->status = 'paid';
+            $lockedPayment->paid_at = now();
+            $lockedPayment->proof_image_path = $proofPath;
+            $lockedPayment->proof_uploaded_at = now();
+            $lockedPayment->proof_note = $proofNote;
+            $lockedPayment->save();
+
+            if ($lockedPayment->order_id) {
+                $order = Order::where('id', $lockedPayment->order_id)->lockForUpdate()->first();
+                if ($order && $order->status === 'pending') {
+                    $order->status = 'packing';
+                    $order->save();
+
+                    OrderItem::where('order_id', $order->id)
+                        ->where('status', 'pending')
+                        ->update([
+                            'status' => 'packing',
+                            'packed_at' => now(),
+                        ]);
+                }
+            }
+
+            return ['ok' => true, 'payment' => $lockedPayment];
+        });
+
+        if (!$result['ok']) {
+            return redirect()->route('farmbridge.payments.show', $payment)->with('error', $result['message']);
+        }
+
+        $donePayment = $result['payment'];
+        return redirect()->route('farmbridge.payments.show', $donePayment)
+            ->with('success', "Pembayaran {$donePayment->payment_method_label} selesai! Bukti pembayaran tersimpan di database.");
     }
 }

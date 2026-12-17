@@ -912,20 +912,25 @@
                                                             <button type="submit" class="w-full py-2 rounded-full font-bold text-xs bg-violet-soft text-violet cursor-pointer">Find Farmers</button>
                                                         </form>
                                                     @endif
-                                                    @if(!$demand->payment && in_array($demand->status, ['open', 'partially_fulfilled']))
-                                                        <form action="{{ route('farmbridge.pay-demand') }}" method="POST" class="space-y-2" x-data="{ loading: false, payMethod: 'qris' }" @submit="loading = true">
-                                                            @csrf<input type="hidden" name="demand_id" value="{{ $demand->id }}">
-                                                            <select name="payment_method" x-model="payMethod" class="w-full px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-ink">
-                                                                <option value="qris">QRIS</option>
-                                                                <option value="cod">COD</option>
-                                                            </select>
-                                                            <div x-show="payMethod === 'qris'" x-transition>
-                                                                @include('partials.qris-card')
-                                                            </div>
-                                                            <button type="submit" :disabled="loading" class="w-full py-2 rounded-full font-bold text-xs bg-brand text-white cursor-pointer disabled:opacity-60">
-                                                                <span x-text="loading ? '...' : 'Pay Escrow'"></span>
-                                                            </button>
-                                                        </form>
+                                                    @if((!$demand->payment || $demand->payment->status === 'pending') && in_array($demand->status, ['open', 'partially_fulfilled']))
+                                                        @if($demand->payment && $demand->payment->status === 'pending')
+                                                            <a href="{{ route('farmbridge.payments.show', $demand->payment) }}"
+                                                               class="w-full py-2 rounded-full font-bold text-xs bg-amber text-white text-center block hover:opacity-90">
+                                                                Selesaikan Pembayaran ({{ $demand->payment->payment_method_label }})
+                                                            </a>
+                                                        @else
+                                                            <form action="{{ route('farmbridge.pay-demand') }}" method="POST" class="space-y-2" x-data="{ loading: false }" @submit="loading = true">
+                                                                @csrf<input type="hidden" name="demand_id" value="{{ $demand->id }}">
+                                                                <select name="payment_method" class="w-full px-3 py-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-ink">
+                                                                    @foreach(($paymentMethods ?? []) as $mk => $ml)
+                                                                        <option value="{{ $mk }}">{{ $ml }}</option>
+                                                                    @endforeach
+                                                                </select>
+                                                                <button type="submit" :disabled="loading" class="w-full py-2 rounded-full font-bold text-xs bg-brand text-white cursor-pointer disabled:opacity-60">
+                                                                    <span x-text="loading ? '...' : 'Bayar Escrow'"></span>
+                                                                </button>
+                                                            </form>
+                                                        @endif
                                                     @elseif($demand->payment && in_array($demand->status, ['open', 'partially_fulfilled']))
                                                         <form x-show="showDemoTools" x-cloak action="{{ route('farmbridge.simulate-deadline') }}" method="POST">
                                                             @csrf<input type="hidden" name="demand_id" value="{{ $demand->id }}">
@@ -1210,11 +1215,13 @@
                                                 <div class="space-y-1 min-w-0">
                                                     <div class="flex flex-wrap items-center gap-2">
                                                         <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Product' }}</strong>
-                                                        @if($it->status === 'cancelled')
+                                                        @if($it->status === 'pending')
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-soft text-amber">Menunggu Pembayaran</span>
+                                                        @elseif($it->status === 'cancelled')
                                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral">Cancelled</span>
                                                         @endif
                                                     </div>
-                                                    <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($it->subtotal, 0, ',', '.') }} · {{ $ord->delivery_address }}</span>
+                                                    <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($it->subtotal, 0, ',', '.') }}@if($ord->payment) · {{ $ord->payment->payment_method_label }}@endif · {{ $ord->delivery_address }}</span>
                                                     @if($ord->delivery_notes)
                                                         <span class="text-[11px] text-ink block bg-surface px-2.5 py-1 rounded-lg border border-line/70">
                                                             <strong>Delivery Note:</strong> {{ $ord->delivery_notes }}
@@ -1225,12 +1232,23 @@
                                                     @endif
                                                 </div>
                                                 <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                                    @if($ord->payment && $ord->payment->status === 'pending' && $it->status === 'pending')
+                                                        <a href="{{ route('farmbridge.payments.show', $ord->payment) }}"
+                                                           class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-brand text-white hover:bg-brand-hover">
+                                                            Bayar Sekarang
+                                                        </a>
+                                                    @elseif($ord->payment && $ord->payment->requiresPaymentPage())
+                                                        <a href="{{ route('farmbridge.payments.show', $ord->payment) }}"
+                                                           class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink">
+                                                            {{ $ord->payment->proof_image_path ? 'Lihat Bukti' : 'Kode Bayar' }}
+                                                        </a>
+                                                    @endif
                                                     @if($sellerId)
                                                         <button type="button" @click="openChatWith({{ $sellerId }})" class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink cursor-pointer">
                                                             Chat Seller
                                                         </button>
                                                     @endif
-                                                    @if($it->status === 'packing')
+                                                    @if(in_array($it->status, ['pending', 'packing'], true))
                                                         <form action="{{ route('farmbridge.cancel-order-item') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                                             @csrf
                                                             <input type="hidden" name="order_item_id" value="{{ $it->id }}">
@@ -1251,7 +1269,7 @@
                                                     @endif
                                                 </div>
                                             </div>
-                                            @if($it->status !== 'cancelled')
+                                            @if(!in_array($it->status, ['pending', 'cancelled'], true))
                                                 <div class="grid grid-cols-4 gap-1 text-[10px] font-bold pt-2 border-t border-line/60 text-center">
                                                     @foreach(['Packing', 'Shipped', 'Received', 'Released'] as $idx => $label)
                                                         @php $done = $step >= ($idx + 1); @endphp
@@ -1283,12 +1301,24 @@
                             </div>
                         @endforeach
                         @foreach($myPayments ?? [] as $pay)
-                            <div class="py-2 flex items-center justify-between text-xs border-t border-line/60 gap-2">
-                                <span class="font-mono text-ink truncate">
-                                    {{ $pay->payment_reference }}
-                                    <span class="font-sans text-ink-muted">· {{ $pay->payment_method_label }} ({{ $pay->status }})</span>
-                                </span>
-                                <strong class="tabular-nums shrink-0">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
+                            <div class="py-2.5 flex flex-wrap items-center justify-between text-xs border-t border-line/60 gap-2">
+                                <div class="min-w-0">
+                                    <span class="font-mono text-ink truncate">
+                                        {{ $pay->payment_reference }}
+                                        <span class="font-sans text-ink-muted">· {{ $pay->payment_method_label }} ({{ strtoupper($pay->status) }})</span>
+                                    </span>
+                                    @if($pay->proof_note)
+                                        <div class="text-[11px] text-ink-muted truncate">{{ $pay->proof_note }}</div>
+                                    @endif
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    @if($pay->status === 'pending')
+                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="px-2.5 py-1 rounded-full bg-brand text-white text-[11px] font-bold">Bayar</a>
+                                    @elseif($pay->proof_image_path)
+                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="px-2.5 py-1 rounded-full bg-brand-soft text-brand text-[11px] font-bold">Bukti Tersimpan</a>
+                                    @endif
+                                    <strong class="tabular-nums">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
+                                </div>
                             </div>
                         @endforeach
                     </div>
@@ -1484,17 +1514,38 @@
                             <textarea name="delivery_notes" x-model="deliveryNotes" rows="2" placeholder="House landmarks, gate color, recipient instructions..." class="w-full px-4 py-2 rounded-xl border border-line text-xs"></textarea>
                         </div>
                         @include('partials.payment-methods')
-                        <div class="p-3 bg-brand-soft rounded-2xl flex justify-between items-center text-xs font-bold text-brand">
-                            <span>Total</span>
-                            <span class="text-base tabular-nums" x-text="'Rp ' + (Number(buyQty || 0) * Number(selectedProduct.price_per_unit)).toLocaleString('id-ID')"></span>
+                        <div class="rounded-2xl border border-line bg-ground/70 p-3.5 space-y-2 text-xs">
+                            <div class="font-bold text-ink text-[11px] uppercase tracking-wider">Rincian Pembayaran</div>
+                            <div class="flex justify-between text-ink-muted">
+                                <span>Subtotal Pesanan</span>
+                                <span class="tabular-nums font-semibold text-ink" x-text="'Rp ' + (Number(buyQty || 0) * Number(selectedProduct.price_per_unit)).toLocaleString('id-ID')"></span>
+                            </div>
+                            <div class="flex justify-between text-ink-muted">
+                                <span>Subtotal Pengiriman</span>
+                                <span class="tabular-nums font-semibold text-brand">Rp 0</span>
+                            </div>
+                            <div class="flex justify-between text-ink-muted">
+                                <span>Biaya Layanan</span>
+                                <span class="tabular-nums font-semibold text-ink">Rp 0</span>
+                            </div>
+                            <div class="pt-2 border-t border-line flex justify-between items-center font-bold text-ink">
+                                <span>Total Pembayaran</span>
+                                <span class="text-base font-extrabold text-brand tabular-nums" x-text="'Rp ' + (Number(buyQty || 0) * Number(selectedProduct.price_per_unit)).toLocaleString('id-ID')"></span>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex justify-end gap-2">
-                        <button type="button" @click="buyModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Cancel</button>
-                        <button type="submit" :disabled="loading" class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
-                            <span x-text="loading ? '...' : 'Pay'"></span>
-                        </button>
+                    <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-[11px] text-ink-muted font-semibold">Total Pembayaran</div>
+                            <div class="font-display font-extrabold text-base text-brand tabular-nums" x-text="'Rp ' + (Number(buyQty || 0) * Number(selectedProduct.price_per_unit)).toLocaleString('id-ID')"></div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" @click="buyModal = false" class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">Batal</button>
+                            <button type="submit" :disabled="loading" class="px-5 py-2.5 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60">
+                                <span x-text="loading ? 'Memproses...' : 'Buat Pesanan'"></span>
+                            </button>
+                        </div>
                     </div>
                 </form>
             </template>
@@ -1712,20 +1763,35 @@
 
                     @include('partials.payment-methods')
 
-                    <div class="p-3.5 rounded-2xl bg-brand-soft flex items-center justify-between text-xs font-bold text-brand">
-                        <span>Selected Total (<span x-text="checkedCartItems.length"></span> items)</span>
-                        <span class="text-base tabular-nums" x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></span>
+                    <div class="rounded-2xl border border-line bg-ground/70 p-3.5 space-y-2 text-xs">
+                        <div class="font-bold text-ink text-[11px] uppercase tracking-wider">Rincian Pembayaran</div>
+                        <div class="flex justify-between text-ink-muted">
+                            <span>Subtotal Pesanan (<span x-text="checkedCartItems.length"></span> item)</span>
+                            <span class="tabular-nums font-semibold text-ink" x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></span>
+                        </div>
+                        <div class="flex justify-between text-ink-muted">
+                            <span>Subtotal Pengiriman</span>
+                            <span class="tabular-nums font-semibold text-brand">Rp 0</span>
+                        </div>
+                        <div class="flex justify-between text-ink-muted">
+                            <span>Biaya Layanan</span>
+                            <span class="tabular-nums font-semibold text-ink">Rp 0</span>
+                        </div>
+                        <div class="pt-2 border-t border-line flex justify-between items-center font-bold text-ink">
+                            <span>Total Pembayaran</span>
+                            <span class="text-base font-extrabold text-brand tabular-nums" x-text="'Rp ' + Number(checkedCartTotal || 0).toLocaleString('id-ID')"></span>
+                        </div>
                     </div>
                 </div>
 
                 <div class="shrink-0 px-5 py-3.5 border-t border-line/80 bg-surface flex items-center justify-between gap-2">
                     <button type="button" @click="checkoutSummaryModal = false; cartModal = true"
                             class="px-4 py-2 rounded-full text-xs font-bold bg-ground hover:bg-slate-200/70 text-ink cursor-pointer">
-                        &larr; Back to Cart
+                        &larr; Keranjang
                     </button>
                     <button type="submit" :disabled="loading || checkedCartItems.length === 0"
-                            class="px-5 py-2 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-                        <span x-text="loading ? '...' : 'Confirm & Pay'"></span>
+                            class="px-5 py-2.5 rounded-full text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                        <span x-text="loading ? 'Memproses...' : 'Buat Pesanan'"></span>
                     </button>
                 </div>
             </form>

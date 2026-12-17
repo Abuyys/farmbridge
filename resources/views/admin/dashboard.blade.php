@@ -828,18 +828,23 @@
                         <h3 class="text-base font-bold text-ink mb-3">All Payments &amp; Refunds</h3>
                         <table class="w-full text-left text-xs text-ink-muted">
                             <thead class="bg-ground text-ink font-bold border-b border-line uppercase">
-                                <tr><th class="p-3">Reference</th><th class="p-3">Type</th><th class="p-3">Amount</th><th class="p-3">Status</th></tr>
+                                <tr><th class="p-3">Reference</th><th class="p-3">Method</th><th class="p-3">Amount</th><th class="p-3">Status</th><th class="p-3">Proof</th></tr>
                             </thead>
                             <tbody class="divide-y divide-line">
                                 @forelse($adminStats['all_payments'] ?? [] as $ap)
                                     <tr>
                                         <td class="p-3 font-mono font-bold text-ink">{{ $ap->payment_reference }}</td>
-                                        <td class="p-3 uppercase font-bold">{{ $ap->payment_type }}</td>
+                                        <td class="p-3 uppercase font-bold">{{ $ap->payment_method_label }}</td>
                                         <td class="p-3 font-bold text-ink">Rp {{ number_format($ap->amount, 0, ',', '.') }}</td>
-                                        <td class="p-3"><span class="px-2 py-0.5 rounded bg-brand-soft text-brand font-bold uppercase">{{ $ap->status }}</span></td>
+                                        <td class="p-3"><span class="px-2 py-0.5 rounded font-bold uppercase {{ $ap->status === 'paid' ? 'bg-brand-soft text-brand' : 'bg-amber-soft text-amber' }}">{{ $ap->status }}</span></td>
+                                        <td class="p-3">
+                                            <a href="{{ route('farmbridge.payments.show', $ap) }}" class="px-2.5 py-1 rounded bg-ground hover:bg-brand-soft text-brand font-semibold">
+                                                {{ $ap->proof_image_path ? 'Lihat Bukti' : 'Detail' }}
+                                            </a>
+                                        </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="4" class="p-6 text-center">No payment records yet.</td></tr>
+                                    <tr><td colspan="5" class="p-6 text-center">No payment records yet.</td></tr>
                                 @endforelse
                             </tbody>
                         </table>

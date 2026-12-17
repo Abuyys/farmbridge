@@ -141,7 +141,7 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         $responseH14 = $this->actingAs($budi)->get('/');
         $responseH14->assertStatus(200);
-        $responseH14->assertSee('auto-cancelled');
+        $responseH14->assertSee('dibatalkan otomatis');
 
         $item->refresh();
         $this->assertEquals('auto_cancelled', $item->status);
@@ -416,16 +416,22 @@ class CollectiveOrderWorkflowTest extends TestCase
             ->where('available_quantity', '>=', 5)
             ->firstOrFail();
 
-        // Pembeli membeli produk Bu Siti -> langsung masuk sebagai 'packing'
+        // Pembeli membeli produk Bu Siti -> menunggu pembayaran QRIS, lalu selesaikan pembayaran -> status 'packing'
         $this->actingAs($buyer)->post(route('farmbridge.buy'), [
             'product_id' => $sitiProduct->id,
             'quantity' => 5,
             'delivery_address' => 'Dapur Sentral Restoran Nusantara',
+            'payment_method' => 'qris',
         ])->assertSessionHas('success');
 
         $orderItem = OrderItem::where('product_listing_id', $sitiProduct->id)->latest('id')->firstOrFail();
         $order = $orderItem->order;
 
+        $this->assertEquals('pending', $orderItem->status);
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $order->payment))->assertSessionHas('success');
+
+        $orderItem->refresh();
+        $order->refresh();
         $this->assertEquals('packing', $orderItem->status);
         $this->assertEquals('packing', $order->status);
         $this->assertNotNull($orderItem->packed_at);
@@ -487,6 +493,9 @@ class CollectiveOrderWorkflowTest extends TestCase
         $mktPayment = Payment::where('order_id', $orderItem->order_id)->first();
         $this->assertNotNull($mktPayment);
         $this->assertEquals('marketplace', $mktPayment->payment_type);
+        $this->assertEquals('pending', $mktPayment->status);
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $mktPayment))->assertSessionHas('success');
+        $mktPayment->refresh();
         $this->assertEquals('paid', $mktPayment->status);
         $this->assertEquals((float) $orderItem->subtotal, (float) $mktPayment->amount);
 
@@ -509,7 +518,8 @@ class CollectiveOrderWorkflowTest extends TestCase
         $colPayment = Payment::where('buyer_demand_id', $demand->id)->first();
         $this->assertNotNull($colPayment);
         $this->assertEquals('collective', $colPayment->payment_type);
-        $this->assertEquals('paid', $colPayment->status);
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $colPayment))->assertSessionHas('success');
+        $this->assertEquals('paid', $colPayment->fresh()->status);
         $this->assertEquals(200 * (float) $demand->buyer_price, (float) $colPayment->amount);
 
         $this->actingAs($budi)->post(route('farmbridge.contribute'), [
@@ -545,6 +555,8 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertGreaterThan(0, $unitPrice);
 
         $payment = Payment::where('buyer_demand_id', $demand->id)->firstOrFail();
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $payment))->assertSessionHas('success');
+        $payment->refresh();
         $this->assertEquals(1000 * $unitPrice, (float) $payment->amount);
 
         // Petani berkontribusi 600 kg (kurang 400 kg)
@@ -562,7 +574,7 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         $buyerView = $this->actingAs($buyer)->get('/');
         $buyerView->assertStatus(200);
-        $buyerView->assertSee('Collective Deadline Closed:');
+        $buyerView->assertSee('Penutupan Deadline Kolektif:');
 
         $demand->refresh();
         $payment->refresh();
@@ -618,13 +630,14 @@ class CollectiveOrderWorkflowTest extends TestCase
             'status' => 'open',
         ]);
 
-        // Bayar escrow untuk demand lama yang belum ada catatan payment
+        // Bayar escrow untuk demand lama yang belum ada catatan payment lalu selesaikan pembayaran
         $this->actingAs($buyer)->post(route('farmbridge.pay-demand'), [
             'demand_id' => $legacyDemand->id,
         ])->assertSessionHas('success');
 
         $payment = Payment::where('buyer_demand_id', $legacyDemand->id)->first();
         $this->assertNotNull($payment);
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $payment))->assertSessionHas('success');
         $this->assertEquals(250 * 12000, (float) $payment->amount);
 
         // Bayar ulang harus ditolak agar idempoten
@@ -984,7 +997,7 @@ class CollectiveOrderWorkflowTest extends TestCase
             'quantity' => 4,
         ])->assertSessionHas('success');
 
-        // Checkout keranjang -> 1 Order, 2 OrderItem (packing), 1 Payment, keranjang kosong
+        // Checkout keranjang -> selesai bayar -> 1 Order, 2 OrderItem (packing), 1 Payment, keranjang kosong
         $this->actingAs($buyer)->post(route('farmbridge.cart.checkout'), [
             'delivery_address' => 'Gudang Sentral Keranjang Bandung',
         ])->assertSessionHas('success');
@@ -992,6 +1005,9 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertEmpty(session('cart', []));
         $order = Order::with(['items', 'payment'])->latest('id')->firstOrFail();
         $expectedTotal = (5 * (float) $budiListing->price_per_unit) + (4 * (float) $sitiListing->price_per_unit);
+
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $order->payment))->assertSessionHas('success');
+        $order->refresh();
 
         $this->assertCount(2, $order->items);
         $this->assertEquals($expectedTotal, (float) $order->total_amount);
@@ -1378,7 +1394,7 @@ class CollectiveOrderWorkflowTest extends TestCase
             'status' => 'active',
         ]);
 
-        // 1. Pembeli pesan 10 kg -> status 'packing'
+        // 1. Pembeli pesan 10 kg & selesaikan pembayaran QRIS -> status 'packing'
         $this->actingAs($buyer)->post(route('farmbridge.buy'), [
             'product_id' => $listing->id,
             'quantity' => 10,
@@ -1388,6 +1404,7 @@ class CollectiveOrderWorkflowTest extends TestCase
 
         $this->assertEquals(40, (float) $listing->fresh()->available_quantity);
         $orderItem = OrderItem::where('product_listing_id', $listing->id)->latest('id')->firstOrFail();
+        $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $orderItem->order->payment))->assertSessionHas('success');
 
         // Pembeli membatalkan saat masih 'packing' -> berhasil, stok pulih, refund tercetak, & petani dapat alert
         $this->actingAs($buyer)->post(route('farmbridge.cancel-order-item'), [
@@ -1418,11 +1435,12 @@ class CollectiveOrderWorkflowTest extends TestCase
         ])->assertSessionHas('success');
         $this->assertNotNull($orderItem->fresh()->farmer_seen_cancelled_at);
 
-        // 2. Pembeli pesan ulang 5 kg -> petani kirim ('shipped') -> pembeli tidak boleh batal lagi
+        // 2. Pembeli pesan ulang 5 kg (COD -> langsung packing) -> petani kirim ('shipped') -> pembeli tidak boleh batal lagi
         $this->actingAs($buyer)->post(route('farmbridge.buy'), [
             'product_id' => $listing->id,
             'quantity' => 5,
             'delivery_address' => 'Jl. Braga No. 12 Bandung',
+            'payment_method' => 'cod',
         ])->assertSessionHas('success');
 
         $shippedOrderItem = OrderItem::where('product_listing_id', $listing->id)->latest('id')->firstOrFail();
@@ -1443,12 +1461,13 @@ class CollectiveOrderWorkflowTest extends TestCase
         $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
         $listing = ProductListing::where('farmer_id', $budi->id)->where('status', 'active')->where('available_quantity', '>=', 10)->firstOrFail();
 
-        // 1. Direct Buy dengan catatan pengiriman opsional (patokan rumah)
+        // 1. Direct Buy dengan catatan pengiriman opsional (patokan rumah) & COD agar langsung masuk ke petani
         $this->actingAs($buyer)->post(route('farmbridge.buy'), [
             'product_id' => $listing->id,
             'quantity' => 2,
             'delivery_address' => 'Komplek Melati Blok C5',
             'delivery_notes' => 'Rumah pagar hijau sebelah masjid',
+            'payment_method' => 'cod',
         ])->assertSessionHas('success');
 
         $orderWithNote = Order::latest('id')->firstOrFail();
@@ -1548,5 +1567,79 @@ class CollectiveOrderWorkflowTest extends TestCase
         $buyerChatView = $this->actingAs($buyer)->get('/?tab=chat');
         $buyerChatView->assertStatus(200);
         $buyerChatView->assertSee('Ready kak, stok baru panen jam 5 subuh!');
+    }
+
+    public function test_qris_shopee_checkout_shows_payment_code_page_and_saves_proof_to_database(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $listing = ProductListing::where('farmer_id', $budi->id)->where('status', 'active')->where('available_quantity', '>=', 10)->firstOrFail();
+
+        // 1. Pembeli memilih QRIS lalu Buy -> redirect ke halaman Kode Pembayaran, Order masih 'pending'
+        $response = $this->actingAs($buyer)->post(route('farmbridge.buy'), [
+            'product_id' => $listing->id,
+            'quantity' => 3,
+            'delivery_address' => 'Jl. Riau No. 45 Bandung',
+            'delivery_notes' => 'Depan gerbang coklat',
+            'payment_method' => 'qris',
+        ]);
+
+        $payment = Payment::latest('id')->firstOrFail();
+        $order = $payment->order;
+        $orderItem = $order->items->firstOrFail();
+
+        $response->assertRedirect(route('farmbridge.payments.show', $payment));
+        $this->assertEquals('qris', $payment->payment_method);
+        $this->assertEquals('pending', $payment->status);
+        $this->assertNotNull($payment->expires_at);
+        $this->assertEquals('pending', $order->status);
+        $this->assertEquals('pending', $orderItem->status);
+
+        // Sebelum pembayaran diselesaikan, petani tidak boleh mengirim barang
+        $this->actingAs($budi)->post(route('farmbridge.ship-order-item'), [
+            'order_item_id' => $orderItem->id,
+        ])->assertSessionHas('error');
+
+        // 2. Halaman Kode Pembayaran menampilkan nominal, QRIS, tombol Simpan kode QR, & form selesai bayar
+        $qrisPage = $this->actingAs($buyer)->get(route('farmbridge.payments.show', $payment));
+        $qrisPage->assertStatus(200);
+        $qrisPage->assertSee('Kode pembayaran');
+        $qrisPage->assertSee('Menunggu pembayaran');
+        $qrisPage->assertSee('Simpan kode QR');
+        $qrisPage->assertSee('Selesaikan Pembayaran');
+
+        // 3. Pembeli upload bukti pembayaran & selesaikan pembayaran -> status jadi 'paid', bukti tersimpan di DB, pesanan masuk 'packing'
+        $tinyPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $proofFile = UploadedFile::fake()->createWithContent('bukti-qris.png', $tinyPng);
+
+        $completeRes = $this->actingAs($buyer)->post(route('farmbridge.payments.complete', $payment), [
+            'payment_proof' => $proofFile,
+            'proof_note' => 'Sudah scan QRIS via GoPay a.n. Nusantara',
+        ]);
+
+        $completeRes->assertRedirect(route('farmbridge.payments.show', $payment))
+            ->assertSessionHas('success');
+
+        $payment->refresh();
+        $this->assertEquals('paid', $payment->status);
+        $this->assertNotNull($payment->paid_at);
+        $this->assertNotNull($payment->proof_uploaded_at);
+        $this->assertNotNull($payment->proof_image_path);
+        $this->assertEquals('Sudah scan QRIS via GoPay a.n. Nusantara', $payment->proof_note);
+        $this->assertTrue(File::exists(public_path($payment->proof_image_path)));
+
+        // Order dan OrderItem berubah jadi 'packing' (masuk ke petani)
+        $this->assertEquals('packing', $order->fresh()->status);
+        $this->assertEquals('packing', $orderItem->fresh()->status);
+
+        // Halaman bukti pembayaran menampilkan status selesai & gambar bukti dari DB
+        $donePage = $this->actingAs($buyer)->get(route('farmbridge.payments.show', $payment));
+        $donePage->assertStatus(200);
+        $donePage->assertSee('Pembayaran Selesai');
+        $donePage->assertSee($payment->proof_image_path);
+        $donePage->assertSee('Sudah scan QRIS via GoPay a.n. Nusantara');
+
+        // Hapus file bukti dummy test agar folder public/uploads tetap bersih
+        File::delete(public_path($payment->proof_image_path));
     }
 }

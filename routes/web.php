@@ -72,6 +72,8 @@ Route::middleware(['auth', 'role:buyer,admin'])->group(function () {
 // Smart Matching & Chat Antar Petani - Pembeli (pengguna yang login)
 Route::middleware('auth')->group(function () {
     Route::post('/generate-matches', [FarmBridgeController::class, 'generateMatches'])->name('farmbridge.generate-matches');
+    Route::get('/payments/{payment}', [FarmBridgeController::class, 'showPayment'])->name('farmbridge.payments.show');
+    Route::post('/payments/{payment}/complete', [FarmBridgeController::class, 'completePayment'])->name('farmbridge.payments.complete');
     Route::post('/chat/send', [FarmBridgeController::class, 'sendChatMessage'])->name('farmbridge.chat.send');
     Route::get('/chat/messages', [FarmBridgeController::class, 'fetchChatMessages'])->name('farmbridge.chat.messages');
 });

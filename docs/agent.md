@@ -100,7 +100,10 @@ Semua akun demo memakai password: `password`
    - **Catatan Pengiriman Opsional:** Pembeli dapat mengisi catatan pengiriman (`delivery_notes`, opsional) untuk patokan rumah/pagar saat beli langsung (`buyProduct`) maupun checkout keranjang (`checkoutCart`), dan tampil di riwayat Pembeli maupun pesanan masuk Petani.
    - **Penghapusan Produk & Grade:** Petani dapat menghapus produk jualannya kapan saja (`POST /delete-listing` + `SoftDeletes` + `withTrashed()` di `OrderItem`). Field & filter `grade` sudah dihapus dari seluruh form/katalog/filter UI.
    - **Chat Petani ↔ Pembeli:** Menggunakan tabel & model `ChatMessage` (`POST /chat/send`, `GET /chat/messages`, tab `Chat` & tombol shortcut `Chat Seller` / `Chat Farmer` / `Chat Buyer`).
-   - **Metode Pembayaran:** Mendukung `qris`, `bank_transfer` (default), `virtual_account`, `ewallet`, dan `cod` (`Payment::METHODS`).
+   - **Metode Pembayaran & Halaman Kode Pembayaran (Ala Shopee):**
+     - Checkout (`payment-methods.blade.php` + modal Direct Buy / Cart Checkout / Collective Demand) mendukung `qris` (default), `ewallet`, `virtual_account`, `bank_transfer`, dan `cod` beserta **Rincian Pembayaran** & tombol **Buat Pesanan**.
+     - Untuk metode non-COD (`Payment::ONLINE_METHODS`), checkout membuat `Payment` (`pending`, `expires_at = +24 jam`) & `Order`/`OrderItem` (`pending`), lalu mengarahkan pembeli ke halaman **`GET /payments/{payment}` (`payments/show.blade.php`)** yang menampilkan nominal, countdown kedaluwarsa, QRIS + tombol **Simpan kode QR** (atau nomor VA/rekening), serta formulir unggah bukti pembayaran (`POST /payments/{payment}/complete`).
+     - Setelah bukti pembayaran dikirim (`proof_image_path`, `proof_uploaded_at`, `proof_note` tersimpan di tabel `payments` di database), status `Payment` menjadi `paid` dan `Order`/`OrderItem` otomatis menjadi `packing` (masuk ke Petani). Metode `cod` langsung masuk `packing`.
 
 7. **Notifikasi UI:**
    - Semua toast/alert flash notifikasi (sukses, error, validasi, auto-cancel, penutupan deadline, pembatalan pesanan) tertutup otomatis setelah beberapa detik (`partials/toast.blade.php`).
@@ -109,9 +112,9 @@ Semua akun demo memakai password: `password`
 
 ## 6. Status Progres & Tugas Berikutnya
 
-### Sudah Selesai & Teruji (35 tests, 425 assertions)
+### Sudah Selesai & Teruji (36 tests, 462 assertions)
 - Autentikasi real Laravel + `EnsureRole` middleware + halaman `/profile`.
-- Direct Marketplace: isolasi produk per petani, CRUD tanpa `grade` dengan komoditas ketik bebas, hapus produk kapan saja (`SoftDeletes`), upload/ganti/hapus foto produk, pencarian & filter + urut harga, keranjang belanja Pembeli (localStorage + session checkout multi-produk) dengan **catatan pengiriman opsional (`delivery_notes`)**, **batal pesanan sebelum dikirim + notifikasi langsung di Petani**, tab Pesanan Pembelian (`packing → shipped → completed → cancelled`), metode pembayaran multi-kanal (`Payment::METHODS`), dan payout otomatis.
+- Direct Marketplace: isolasi produk per petani, CRUD tanpa `grade` dengan komoditas ketik bebas, hapus produk kapan saja (`SoftDeletes`), upload/ganti/hapus foto produk, pencarian & filter + urut harga, keranjang belanja Pembeli (localStorage + checkout multi-produk) dengan **catatan pengiriman opsional (`delivery_notes`)**, **batal pesanan sebelum dikirim + notifikasi langsung di Petani**, **checkout ala Shopee dengan halaman khusus Kode Pembayaran QRIS / Simpan QR / Upload Bukti ke Database**, tab Pesanan Pembelian (`packing → shipped → completed → cancelled`), dan payout otomatis.
 - Collective Order: komoditas ketik bebas tanpa `grade` + harga otomatis sistem (Referensi Harga Pasar + Ongkos Kirim), langsung `packing`, SLA H+10 ter-scope per pemilik & auto-cancel H+14, pembatalan manual, pembayaran escrow multi-metode (`payments`), penutupan deadline & refund otomatis (`refunds`), pencarian/filter, dan `agreements`.
 - Rencana Panen (`harvest_plans`) CRUD, koneksi langsung ke `product_listings` saat tanggal panen tiba + sinkronisasi stok + simulasi panen jatuh tempo, serta **Smart Matching** (termasuk stok `harvested`, fallback kata kunci komoditas, tombol langsung `Find Farmers` di tab Match Pembeli + saran produk siap beli).
 - **Chat Real-time (Polling DB) antar Petani, Pembeli, dan Admin** (`chat_messages` + `partials/chat-panel.blade.php` + tombol shortcut dari detail produk, pesanan, dan Smart Match).

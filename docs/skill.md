@@ -79,15 +79,17 @@
   - `POST /logout` (`logout`)
   - `GET /profile` (`profile.edit`), `POST /profile/account` (`profile.account.update`), `POST /profile/farmer` (`profile.farmer.update`), `POST /profile/buyer` (`profile.buyer.update`)
 - **Fungsi Pembeli (`buyer` & `admin`):**
-  - `POST /buy-product` (`farmbridge.buy`): `product_id`, `quantity`, `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
+  - `POST /buy-product` (`farmbridge.buy`): `product_id`, `quantity`, `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `qris`). Metode online (`qris`, `ewallet`, `virtual_account`, `bank_transfer`) redirect ke halaman Kode Pembayaran `/payments/{payment}`.
   - `POST /cart/add` (`farmbridge.cart.add`): `product_id`, `quantity`
   - `POST /cart/update` (`farmbridge.cart.update`): `product_id`, `quantity`
   - `POST /cart/remove` (`farmbridge.cart.remove`): `product_id`
-  - `POST /cart/checkout` (`farmbridge.cart.checkout`): `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`), opsional `items[]`
-  - `POST /cancel-order-item` (`farmbridge.cancel-order-item`): `order_item_id`, opsional `reason` (hanya diizinkan saat status masih `packing`; ditolak jika sudah `shipped`)
+  - `POST /cart/checkout` (`farmbridge.cart.checkout`): `delivery_address`, opsional `delivery_notes`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `qris`), opsional `items[]`. Metode online redirect ke `/payments/{payment}`.
+  - `GET /payments/{payment}` (`farmbridge.payments.show`): halaman Kode Pembayaran (QRIS + tombol `Simpan kode QR` / VA / Transfer / E-Wallet + countdown + form unggah bukti pembayaran).
+  - `POST /payments/{payment}/complete` (`farmbridge.payments.complete`, multipart): opsional `payment_proof` (jpg/png/webp max 4MB -> `proof_image_path` di DB), opsional `proof_note` -> menyelesaikan pembayaran (`paid`) dan mengubah status Order menjadi `packing`.
+  - `POST /cancel-order-item` (`farmbridge.cancel-order-item`): `order_item_id`, opsional `reason` (diizinkan saat `pending` atau `packing`; ditolak jika sudah `shipped`)
   - `POST /confirm-order-receipt` (`farmbridge.confirm-order-receipt`): `order_item_id`
-  - `POST /create-demand` (`farmbridge.create-demand`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `required_quantity`, `needed_date`, `delivery_location`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
-  - `POST /pay-demand` (`farmbridge.pay-demand`): `demand_id`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `bank_transfer`)
+  - `POST /create-demand` (`farmbridge.create-demand`): `commodity_name` (atau `commodity_id`), `commodity_unit`, `required_quantity`, `needed_date`, `delivery_location`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `qris`)
+  - `POST /pay-demand` (`farmbridge.pay-demand`): `demand_id`, opsional `payment_method` (`qris|bank_transfer|virtual_account|ewallet|cod`, default `qris`)
   - `POST /confirm-receipt` (`farmbridge.confirm-receipt`): `item_id`
 - **Fungsi Petani (`farmer` & `admin`):**
   - `POST /create-listing` (`farmbridge.create-listing`, multipart): `commodity_name`, `commodity_unit`, `title`, `price_per_unit`, `initial_quantity`, `description`, `image`, opsional `harvest_plan_id`

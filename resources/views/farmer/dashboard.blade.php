@@ -641,6 +641,11 @@
                                             @endif
                                         </div>
                                         <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                            @if($ordItem->order?->payment && $ordItem->order->payment->status === 'paid')
+                                                <a href="{{ route('farmbridge.payments.show', $ordItem->order->payment) }}" class="px-3 py-1.5 rounded-full text-xs font-bold bg-brand-soft text-brand">
+                                                    {{ $ordItem->order->payment->payment_method_label }} · Bukti
+                                                </a>
+                                            @endif
                                             @if($ordItem->order?->buyer_id)
                                                 <button type="button" @click="openChatWith({{ $ordItem->order->buyer_id }})" class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-ground hover:bg-brand-soft text-ink hover:text-brand border border-line cursor-pointer">
                                                     Chat Buyer
