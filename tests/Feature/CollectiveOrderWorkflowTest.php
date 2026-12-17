@@ -1855,6 +1855,39 @@ class CollectiveOrderWorkflowTest extends TestCase
         }
     }
 
+    public function test_collective_demands_are_scoped_per_buyer_account(): void
+    {
+        $ownerBuyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $otherBuyer = User::create([
+            'name' => 'Pembeli Baru Tanpa Kolektif',
+            'email' => 'buyer.kosong@farmbridge.com',
+            'password' => bcrypt('password'),
+            'role' => 'buyer',
+        ]);
+        $commodity = Commodity::where('is_active', true)->firstOrFail();
+
+        // Pembeli A membuat permintaan kolektif khusus
+        $this->actingAs($ownerBuyer)->post(route('farmbridge.create-demand'), [
+            'commodity_id' => $commodity->id,
+            'required_quantity' => 200,
+            'needed_date' => now()->addDays(6)->toDateString(),
+            'delivery_location' => 'Gudang Eksklusif Pembeli Satu',
+        ])->assertSessionHas('success');
+
+        // Pembeli A melihat permintaan kolektif miliknya sendiri
+        $this->actingAs($ownerBuyer)
+            ->get('/?tab=collective')
+            ->assertStatus(200)
+            ->assertSee('Gudang Eksklusif Pembeli Satu');
+
+        // Pembeli B yang belum membuat kolektif tidak melihat kolektif milik Pembeli A (kosong)
+        $otherView = $this->actingAs($otherBuyer)->get('/?tab=collective');
+        $otherView->assertStatus(200);
+        $otherView->assertDontSee('Gudang Eksklusif Pembeli Satu');
+        $otherView->assertViewHas('demands', fn ($demands) => $demands->isEmpty());
+        $otherView->assertSee('Belum ada permintaan kolektif.');
+    }
+
     public function test_dynamic_qris_embeds_exact_checkout_amount_on_payment_page(): void
     {
         $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();

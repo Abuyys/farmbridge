@@ -151,6 +151,10 @@ class FarmBridgeController extends Controller
                 'matchRecommendations.items.harvestPlan.farmer',
             ]);
 
+            if ($currentRole === 'buyer' && $currentUser) {
+                $demandsQuery->where('buyer_id', $currentUser->id);
+            }
+
             if ($filters['cq'] !== '') {
                 $cterm = '%' . $filters['cq'] . '%';
                 $demandsQuery->where(function ($sub) use ($cterm) {
