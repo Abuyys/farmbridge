@@ -64,7 +64,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SegaRia — Petani</title>
+    <title>SegaRia | Petani</title>
+    @include('partials.favicon')
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script>
         tailwind.config = {
@@ -198,11 +199,7 @@
             <!-- Brand Header -->
             <div class="h-16 px-5 border-b border-line/70 flex items-center justify-between gap-2 shrink-0">
                 <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-9 h-9 rounded-2xl bg-brand text-white flex items-center justify-center shadow-xs shrink-0">
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                        </svg>
-                    </div>
+                    @include('partials.brand-logo', ['boxClass' => 'w-9 h-9 rounded-xl', 'svgClass' => 'w-7 h-7'])
                     <span class="font-display font-extrabold text-lg tracking-tight text-ink truncate">Sega<span class="text-[#034433]">Ria</span></span>
                 </a>
                 <button type="button" @click="mobileSidebarOpen = false"
@@ -447,7 +444,7 @@
 
                         <!-- Commodity Category Chips aligned with Filter Button -->
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                            <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                 <a href="{{ route('farmbridge.index', array_filter(['tab' => 'marketplace', 'q' => $filters['q'] ?? null, 'sort' => ($filters['sort'] ?? 'latest') !== 'latest' ? $filters['sort'] : null])) }}"
                                    class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors {{ empty($filters['commodity']) ? 'bg-brand text-white border-brand shadow-xs' : 'bg-ground text-ink border-line/80 hover:bg-brand-soft hover:text-brand' }}">
                                     Semua
@@ -494,7 +491,7 @@
                     </form>
 
                     <!-- Grid Produk (Rasio Gambar 4:3 + Placeholder Berikon) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div class="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                         @forelse($products as $prod)
                             @php
                                 $qty = (float) $prod->available_quantity;
@@ -1081,7 +1078,7 @@
                                                 <strong>{{ $cal->order->order_code ?? ('ORD-' . $cal->order_id) }}</strong> ·
                                                 {{ $cal->productListing->title ?? 'Produk' }} ({{ number_format($cal->quantity, 0, ',', '.') }} {{ $cal->productListing->commodity->unit ?? 'kg' }})
                                                 dibatalkan oleh <strong>{{ $cal->order->buyer->name ?? 'Pembeli' }}</strong>
-                                                @if($cal->cancellation_reason) — <em>{{ $cal->cancellation_reason }}</em>@endif
+                                                @if($cal->cancellation_reason): <em>{{ $cal->cancellation_reason }}</em>@endif
                                             </span>
                                             <div class="flex items-center gap-1.5 shrink-0">
                                                 @if($cal->order?->buyer_id)
@@ -1103,7 +1100,7 @@
                                                 <strong>{{ $co->order->order_code ?? ('ORD-' . $co->order_id) }}</strong> ·
                                                 {{ $co->productListing->title ?? 'Produk' }} ({{ number_format($co->quantity, 0, ',', '.') }} {{ $co->productListing->commodity->unit ?? 'kg' }})
                                                 dibatalkan oleh <strong>{{ $co->order->buyer->name ?? 'Pembeli' }}</strong>
-                                                @if($co->cancellation_reason) — <em>{{ $co->cancellation_reason }}</em>@endif
+                                                @if($co->cancellation_reason): <em>{{ $co->cancellation_reason }}</em>@endif
                                             </span>
                                             @if($co->order?->buyer_id)
                                                 <button type="button" @click="openChatWith({{ $co->order->buyer_id }})" class="px-2.5 py-1 rounded-full bg-surface border border-line text-[11px] font-bold text-ink cursor-pointer shrink-0">Chat Pembeli</button>

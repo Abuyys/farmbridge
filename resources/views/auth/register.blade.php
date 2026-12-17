@@ -3,7 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Daftar — SegaRia</title>
+    <title>Daftar | SegaRia</title>
+    @include('partials.favicon')
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <script>
         tailwind.config = {
@@ -122,13 +123,9 @@
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg>
                         <span>Kembali</span>
                     </a>
-                    <a href="{{ route('farmbridge.index') }}" class="hidden sm:flex items-center gap-2 shrink-0">
-                        <div class="w-7 h-7 rounded-full bg-brand text-white flex items-center justify-center">
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                            </svg>
-                        </div>
-                        <span class="font-display font-extrabold text-sm tracking-tight text-ink">Sega<span class="text-[#034433]">Ria</span></span>
+                    <a href="{{ route('farmbridge.index') }}" class="flex items-center gap-2 shrink-0">
+                        @include('partials.brand-logo', ['boxClass' => 'w-8 h-8 rounded-xl', 'svgClass' => 'w-6 h-6'])
+                        <span class="hidden sm:inline font-display font-extrabold text-sm tracking-tight text-ink">Sega<span class="text-[#034433]">Ria</span></span>
                     </a>
                 </div>
 

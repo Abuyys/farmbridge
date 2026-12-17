@@ -14,7 +14,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kode Pembayaran — {{ $payment->payment_reference }} | SegaRia</title>
+    <title>Kode Pembayaran {{ $payment->payment_reference }} | SegaRia</title>
+    @include('partials.favicon')
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -102,7 +103,7 @@
     <header class="sticky top-0 z-20 bg-[#075C46] text-white shadow-sm">
         <div class="max-w-md lg:max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
             <a href="{{ route('farmbridge.index', ['tab' => $payment->payment_type === 'collective' ? 'collective' : 'my_activity']) }}"
-               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors shrink-0"
+               class="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors shrink-0"
                aria-label="Kembali">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
@@ -120,12 +121,8 @@
                 </div>
             </div>
 
-            <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-full shadow-2xs shrink-0">
-                <span class="w-5 h-5 rounded-full bg-[#075C46] text-white flex items-center justify-center">
-                    <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                    </svg>
-                </span>
+            <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-xl shadow-2xs shrink-0">
+                @include('partials.brand-logo', ['boxClass' => 'w-6 h-6 rounded-lg border-0 shadow-none p-0.5', 'svgClass' => 'w-5 h-5'])
                 <span class="font-extrabold text-xs tracking-tight text-[#0F172A]">Sega<span class="text-[#034433]">Ria</span></span>
             </div>
         </div>

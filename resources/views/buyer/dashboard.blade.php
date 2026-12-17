@@ -136,7 +136,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SegaRia — Pembeli</title>
+    <title>SegaRia | Pembeli</title>
+    @include('partials.favicon')
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script>
         tailwind.config = {
@@ -375,18 +376,14 @@
 
         <!-- Gojek-Style Top Emerald Header (Tanpa Sidebar) -->
         <header class="sticky top-0 z-30 bg-brand text-white shadow-md">
-            <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-4">
+            <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 sm:gap-4">
                 <!-- Left: SegaRia Brand (Klik kembali ke Beranda) -->
-                <div class="flex items-center gap-2.5 min-w-0 shrink-0">
+                <div class="flex items-center gap-2 min-w-0 shrink-0">
                     <button type="button" @click="switchTab('home')"
-                            class="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none">
-                        <div class="inline-flex items-center gap-2 bg-white px-3 py-1.5 rounded-2xl shadow-xs group-hover:scale-[1.02] transition-transform shrink-0">
-                            <span class="w-7 h-7 rounded-xl bg-brand text-white flex items-center justify-center shrink-0">
-                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.1">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 21c-4.97 0-9-4.03-9-9 0-4.97 4.03-9 9-9 4.97 0 9 4.03 9 9 0 1.66-.45 3.22-1.24 4.56M12 21c0-4.5 3.5-8 8-8M12 21V9" />
-                                </svg>
-                            </span>
-                            <span class="font-display font-extrabold text-base sm:text-lg tracking-tight leading-none text-ink">
+                            class="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none min-h-[40px]">
+                        <div class="inline-flex items-center gap-2 bg-white px-2.5 sm:px-3 py-1.5 rounded-2xl shadow-xs group-hover:scale-[1.02] transition-transform shrink-0">
+                            @include('partials.brand-logo', ['boxClass' => 'w-7 h-7 rounded-xl border-0 shadow-none p-0.5', 'svgClass' => 'w-6 h-6'])
+                            <span class="font-display font-extrabold text-[15px] sm:text-lg tracking-tight leading-none text-ink">
                                 Sega<span class="text-[#034433]">Ria</span>
                             </span>
                         </div>
@@ -412,11 +409,11 @@
                         </svg>
                         <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
                                placeholder="Cari cabai, bawang, kentang, atau daerah petani..."
-                               class="w-full pl-10 pr-4 py-2 rounded-full bg-white text-ink border-0 text-xs placeholder:text-ink-muted shadow-xs focus:ring-2 focus:ring-emerald-200 transition-all">
+                               class="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-full bg-white text-ink border-0 text-xs placeholder:text-ink-muted shadow-xs focus:ring-2 focus:ring-emerald-200 transition-all">
                     </form>
                     <button type="button" @click="openFilterBar()"
                             :class="showFilterBar && activeTab === 'marketplace' ? 'bg-white text-brand border-white' : 'bg-white/15 hover:bg-white/25 text-white border-white/25'"
-                            class="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                            class="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                             aria-label="Tampilkan filter" title="Filter Katalog">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
@@ -425,9 +422,9 @@
                 </div>
 
                 <!-- Right: Keranjang, + Kolektif, Akun (Ikon Orang) -->
-                <div class="flex items-center gap-2 shrink-0 ml-auto md:ml-0">
+                <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto md:ml-0">
                     <button type="button" @click="cartModal = true"
-                            class="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold transition-colors cursor-pointer"
+                            class="relative inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold transition-colors cursor-pointer"
                             aria-label="Keranjang">
                         <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
@@ -438,7 +435,7 @@
                     </button>
 
                     <button type="button" @click="newDemandModal = true"
-                            class="inline-flex items-center justify-center gap-1 w-9 h-9 min-[400px]:w-auto min-[400px]:h-auto min-[400px]:px-3.5 min-[400px]:py-2 rounded-full bg-white hover:bg-emerald-50 text-brand text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
+                            class="inline-flex items-center justify-center gap-1 w-10 h-10 min-[400px]:w-auto min-[400px]:h-auto min-[400px]:min-h-[40px] min-[400px]:px-3.5 min-[400px]:py-2 rounded-full bg-white hover:bg-emerald-50 text-brand text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
                             aria-label="Buat Permintaan Kolektif">
                         <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
@@ -449,7 +446,7 @@
                     <!-- Profile Menu Dropdown (Person Icon) -->
                     <div class="relative" @click.outside="avatarMenuOpen = false">
                         <button type="button" @click="avatarMenuOpen = !avatarMenuOpen"
-                                class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                                class="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
                                 aria-label="Menu akun" :aria-expanded="avatarMenuOpen">
                             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
@@ -512,22 +509,22 @@
                     <!-- Row 1: Bento Wallet Biru Laut + Grid Menu Warna-Warni -->
                     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
                         <!-- Left: Wallet & Escrow Card (Biru Laut) -->
-                        <div class="lg:col-span-4 bg-gradient-to-br from-wallet via-[#0369A1] to-[#0C4A6E] rounded-3xl p-5 sm:p-6 text-white shadow-md flex flex-col justify-between relative overflow-hidden">
+                        <div class="lg:col-span-4 bg-gradient-to-br from-wallet via-[#0369A1] to-[#0C4A6E] rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-md flex flex-col justify-between relative overflow-hidden">
                             <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/10 pointer-events-none"></div>
                             <div class="relative z-10">
-                                <div class="flex items-center justify-between gap-2 mb-3">
-                                    <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider bg-white/15 px-3 py-1 rounded-full">
+                                <div class="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+                                    <span class="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider bg-white/15 px-2.5 sm:px-3 py-1 rounded-full">
                                         <span class="w-2 h-2 rounded-full bg-emerald-300"></span>
                                         Escrow SegaRia
                                     </span>
                                     <span class="text-[11px] font-semibold text-sky-100">Dana Terlindungi</span>
                                 </div>
                                 <div class="text-xs text-sky-100">Total Transaksi Escrow</div>
-                                <div class="font-display font-extrabold text-2xl sm:text-3xl tracking-tight tabular-nums mt-0.5">
+                                <div class="font-display font-extrabold text-xl sm:text-3xl tracking-tight tabular-nums mt-0.5">
                                     Rp {{ number_format($totalPayments, 0, ',', '.') }}
                                 </div>
 
-                                <div class="grid grid-cols-2 gap-2.5 mt-4 pt-3.5 border-t border-white/15 text-xs">
+                                <div class="grid grid-cols-2 gap-2.5 mt-3 sm:mt-4 pt-3 border-t border-white/15 text-xs">
                                     <div>
                                         <div class="text-[11px] text-sky-100/85">Auto-Refund</div>
                                         <div class="font-bold tabular-nums mt-0.5">Rp {{ number_format($totalRefunds, 0, ',', '.') }}</div>
@@ -539,154 +536,154 @@
                                 </div>
                             </div>
 
-                            <div class="relative z-10 grid grid-cols-3 gap-2 mt-5">
+                            <div class="relative z-10 grid grid-cols-3 gap-2 mt-4 sm:mt-5">
                                 <button type="button" @click="newDemandModal = true"
-                                        class="py-2 px-2 rounded-2xl bg-white hover:bg-sky-50 text-wallet font-bold text-[11px] text-center shadow-xs transition-colors cursor-pointer">
+                                        class="min-h-[40px] py-2 px-2 rounded-xl sm:rounded-2xl bg-white hover:bg-sky-50 text-wallet font-bold text-[11px] text-center shadow-xs transition-colors cursor-pointer">
                                     + Kolektif
                                 </button>
                                 <button type="button" @click="switchTab('my_activity')"
-                                        class="py-2 px-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
+                                        class="min-h-[40px] py-2 px-2 rounded-xl sm:rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
                                     Riwayat
                                 </button>
                                 <button type="button" @click="switchTab('prices')"
-                                        class="py-2 px-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
+                                        class="min-h-[40px] py-2 px-2 rounded-xl sm:rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] text-center transition-colors cursor-pointer">
                                     Cek Harga
                                 </button>
                             </div>
                         </div>
 
                         <!-- Right: Panel Ikon Layanan Warna-Warni ala Gojek -->
-                        <div class="lg:col-span-8 bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between">
-                            <div class="flex items-center justify-between gap-2 mb-4">
+                        <div class="lg:col-span-8 bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between">
+                            <div class="flex items-center justify-between gap-2 mb-3 sm:mb-4">
                                 <div>
-                                    <h2 class="font-display font-extrabold text-base sm:text-lg text-ink">Layanan Utama SegaRia</h2>
-                                    <p class="text-xs text-ink-muted">Pilih fitur belanja, urun pasok kolektif, atau cek harga pasar</p>
+                                    <h2 class="font-display font-extrabold text-[15px] sm:text-lg text-ink">Layanan Utama SegaRia</h2>
+                                    <p class="text-[11px] sm:text-xs text-ink-muted">Pilih fitur belanja, urun pasok kolektif, atau cek harga pasar</p>
                                 </div>
                                 <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-soft text-brand text-[11px] font-bold">
                                     {{ $products->count() }} Produk Siap Panen
                                 </span>
                             </div>
 
-                            <div class="grid grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-5 gap-2.5 sm:gap-3">
+                            <div class="grid grid-cols-4 sm:grid-cols-5 gap-1.5 sm:gap-3">
                                 <!-- 1. Belanja Panen -->
                                 <button type="button" @click="switchTab('marketplace')"
-                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                        class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-100 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Belanja Panen</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Belanja Panen</span>
                                 </button>
 
                                 <!-- 2. Urun Pasok / Kolektif -->
                                 <button type="button" @click="switchTab('collective')"
-                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                        class="relative group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
                                     @if($openDemandsCount > 0)
-                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $openDemandsCount }}</span>
+                                        <span class="absolute top-1 right-1 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[9px] sm:text-[10px] font-extrabold tabular-nums shadow-xs">{{ $openDemandsCount }}</span>
                                     @endif
-                                    <div class="w-12 h-12 rounded-2xl bg-sky-100 text-sky-700 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-sky-100 text-sky-700 group-hover:bg-sky-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Urun Pasok</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Urun Pasok</span>
                                 </button>
 
                                 <!-- 3. Smart Match -->
                                 <button type="button" @click="switchTab('smart_matching')"
-                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                        class="relative group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
                                     @if($smartMatchesCount > 0)
-                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $smartMatchesCount }}</span>
+                                        <span class="absolute top-1 right-1 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[9px] sm:text-[10px] font-extrabold tabular-nums shadow-xs">{{ $smartMatchesCount }}</span>
                                     @endif
-                                    <div class="w-12 h-12 rounded-2xl bg-purple-100 text-purple-700 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-purple-100 text-purple-700 group-hover:bg-purple-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3.75l1.35 4.1a4.5 4.5 0 002.8 2.8L20.25 12l-4.1 1.35a4.5 4.5 0 00-2.8 2.8L12 20.25l-1.35-4.1a4.5 4.5 0 00-2.8-2.8L3.75 12l4.1-1.35a4.5 4.5 0 002.8-2.8L12 3.75z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Smart Match</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Smart Match</span>
                                 </button>
 
                                 <!-- 4. Harga PIHPS -->
                                 <button type="button" @click="switchTab('prices')"
-                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-[#FEF3C7] text-[#B45309] group-hover:bg-[#D97706] group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                        class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#FEF3C7] text-[#B45309] group-hover:bg-[#D97706] group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Harga PIHPS</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Harga PIHPS</span>
                                 </button>
 
                                 <!-- 5. Chat Petani -->
                                 <button type="button" @click="switchTab('chat')"
-                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                        class="relative group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
                                     @if(($unreadChatCount ?? 0) > 0)
-                                        <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs">{{ $unreadChatCount }}</span>
+                                        <span class="absolute top-1 right-1 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded-full bg-teal-600 text-white text-[9px] sm:text-[10px] font-extrabold tabular-nums shadow-xs">{{ $unreadChatCount }}</span>
                                     @endif
-                                    <div class="w-12 h-12 rounded-2xl bg-teal-100 text-teal-700 group-hover:bg-teal-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-teal-100 text-teal-700 group-hover:bg-teal-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Chat Petani</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Chat Petani</span>
                                 </button>
 
                                 <!-- 6. Keranjang Belanja -->
                                 <button type="button" @click="cartModal = true"
-                                        class="relative group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                        class="relative group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
                                     <span x-show="cartTypeCount > 0" x-cloak x-text="cartTypeCount"
-                                          class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold tabular-nums shadow-xs"></span>
-                                    <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                          class="absolute top-1 right-1 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[9px] sm:text-[10px] font-extrabold tabular-nums shadow-xs"></span>
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-rose-100 text-rose-600 group-hover:bg-rose-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Keranjang</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Keranjang</span>
                                 </button>
 
                                 <!-- 7. Lacak Kiriman -->
                                 <button type="button" @click="switchTab('my_activity')"
-                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                        class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-indigo-100 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Lacak Kiriman</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Lacak Kiriman</span>
                                 </button>
 
                                 <!-- 8. Buat Kolektif -->
                                 <button type="button" @click="newDemandModal = true"
-                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-lime-100 text-lime-700 group-hover:bg-lime-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                        class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-lime-100 text-lime-700 group-hover:bg-lime-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Buat Kolektif</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Buat Kolektif</span>
                                 </button>
 
                                 <!-- 9. Riwayat & Escrow -->
                                 <button type="button" @click="switchTab('my_activity')"
-                                        class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-orange-100 text-orange-700 group-hover:bg-orange-500 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                        class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-orange-100 text-orange-700 group-hover:bg-orange-500 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Riwayat &amp; Akad</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Riwayat &amp; Akad</span>
                                 </button>
 
                                 <!-- 10. Profil Usaha -->
                                 <a href="{{ route('profile.edit') }}"
-                                   class="group p-3 rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-2 transition-all duration-200 cursor-pointer active:scale-95">
-                                    <div class="w-12 h-12 rounded-2xl bg-cyan-100 text-cyan-700 group-hover:bg-cyan-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
-                                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+                                   class="group p-2 sm:p-3 rounded-xl sm:rounded-2xl hover:bg-ground/90 border border-transparent hover:border-line/70 flex flex-col items-center text-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer active:scale-95">
+                                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-cyan-100 text-cyan-700 group-hover:bg-cyan-600 group-hover:text-white flex items-center justify-center shadow-xs transition-colors">
+                                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
                                         </svg>
                                     </div>
-                                    <span class="text-xs font-bold text-ink leading-tight">Profil Usaha</span>
+                                    <span class="text-[11px] sm:text-xs font-bold text-ink leading-tight">Profil Usaha</span>
                                 </a>
                             </div>
                         </div>
@@ -740,27 +737,27 @@
                     @endif
 
                     <!-- Row 3: Banner Promosi Panen Segar -->
-                    <div class="rounded-3xl bg-gradient-to-r from-brand via-[#0A6B52] to-emerald-700 p-5 sm:p-7 text-white shadow-sm relative overflow-hidden">
+                    <div class="rounded-2xl sm:rounded-3xl bg-gradient-to-r from-brand via-[#0A6B52] to-emerald-700 p-4 sm:p-7 text-white shadow-sm relative overflow-hidden">
                         <div class="absolute right-0 bottom-0 w-52 h-52 rounded-full bg-white/10 translate-x-12 translate-y-12 pointer-events-none"></div>
-                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                            <div class="space-y-1.5 max-w-2xl">
-                                <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-[11px] font-bold tracking-wide uppercase">
+                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-4">
+                            <div class="space-y-1 sm:space-y-1.5 max-w-2xl">
+                                <span class="inline-block px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full bg-white/15 text-[10px] sm:text-[11px] font-bold tracking-wide uppercase">
                                     Panen Langsung dari Kebun Mitra
                                 </span>
-                                <h2 class="font-display font-extrabold text-xl sm:text-2xl leading-snug">
+                                <h2 class="font-display font-extrabold text-lg sm:text-2xl leading-snug">
                                     Pasokan Segar Harian &amp; Partai Besar Lebih Mudah di SegaRia
                                 </h2>
                                 <p class="text-xs sm:text-sm text-emerald-50/90">
                                     Belanja langsung dari petani terpercaya, pantau harga PIHPS harian, atau kumpulkan pasokan dari beberapa kebun sekaligus lewat Kolektif Order.
                                 </p>
                             </div>
-                            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                            <div class="flex flex-wrap items-center gap-2 shrink-0">
                                 <button type="button" @click="switchTab('marketplace')"
-                                        class="px-5 py-2.5 rounded-full bg-white hover:bg-emerald-50 text-brand font-extrabold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer">
+                                        class="min-h-[40px] px-4 sm:px-5 py-2 rounded-full bg-white hover:bg-emerald-50 text-brand font-extrabold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer">
                                     Mulai Belanja &rarr;
                                 </button>
                                 <button type="button" @click="switchTab('collective')"
-                                        class="px-4 py-2.5 rounded-full border border-white/35 hover:bg-white/15 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer">
+                                        class="min-h-[40px] px-4 py-2 rounded-full border border-white/35 hover:bg-white/15 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer">
                                     Buka Kolektif
                                 </button>
                             </div>
@@ -768,19 +765,19 @@
                     </div>
 
                     <!-- Row 4: Etalase Panen Pilihan di Beranda -->
-                    <div class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
+                    <div class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3.5 sm:space-y-4">
                         <div class="flex items-center justify-between gap-3">
                             <div>
-                                <h3 class="font-display font-extrabold text-base sm:text-lg text-ink">Panen Segar Pilihan</h3>
-                                <p class="text-xs text-ink-muted">Langsung dari petani mitra dengan harga wajar</p>
+                                <h3 class="font-display font-extrabold text-[15px] sm:text-lg text-ink">Panen Segar Pilihan</h3>
+                                <p class="text-[11px] sm:text-xs text-ink-muted">Langsung dari petani mitra dengan harga wajar</p>
                             </div>
                             <button type="button" @click="switchTab('marketplace')"
-                                    class="px-3.5 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-xs font-bold transition-colors cursor-pointer shrink-0">
+                                    class="min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-full bg-brand-soft hover:bg-brand text-brand hover:text-white text-[11px] sm:text-xs font-bold transition-colors cursor-pointer shrink-0">
                                 Semua Katalog &rarr;
                             </button>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                        <div class="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
                             @forelse($products->take(6) as $prod)
                                 @php $imgUrl = $resolveProductImg($prod); @endphp
                                 <div class="group bg-ground/40 hover:bg-surface rounded-2xl border border-line/80 overflow-hidden flex flex-col hover:shadow-md transition-all duration-200">
@@ -845,13 +842,13 @@
                                 </button>
                             </div>
                             @if($sidebarPrices->count() > 0)
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                                     @foreach($sidebarPrices as $sp)
                                         <button type="button" @click="switchTab('prices')"
-                                                class="text-left p-3.5 rounded-2xl bg-ground/70 hover:bg-brand-soft/60 border border-line/80 transition-colors cursor-pointer">
-                                            <div class="text-xs font-bold text-ink truncate">{{ $sp->name }}</div>
-                                            <div class="font-display font-extrabold text-base text-brand tabular-nums mt-1">
-                                                Rp {{ number_format($sp->price, 0, ',', '.') }}<span class="text-[11px] font-medium text-ink-muted">/{{ $sp->unit }}</span>
+                                                class="text-left p-3 sm:p-3.5 rounded-2xl bg-ground/70 hover:bg-brand-soft/60 border border-line/80 transition-colors cursor-pointer">
+                                            <div class="text-[11px] sm:text-xs font-bold text-ink truncate">{{ $sp->name }}</div>
+                                            <div class="font-display font-extrabold text-sm sm:text-base text-brand tabular-nums mt-1">
+                                                Rp {{ number_format($sp->price, 0, ',', '.') }}<span class="text-[10px] sm:text-[11px] font-medium text-ink-muted">/{{ $sp->unit }}</span>
                                             </div>
                                         </button>
                                     @endforeach
@@ -958,8 +955,8 @@
                         <button type="submit" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white font-bold text-xs cursor-pointer transition-colors">Terapkan</button>
                     </form>
 
-                    <!-- Product Catalog Grid (4:3 Image Ratio) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Product Catalog Grid (4:3 Image Ratio, 3-state responsive) -->
+                    <div class="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                         @forelse($products as $prod)
                             @php $prodImg = $resolveProductImg($prod); @endphp
                             <article class="group min-w-0 rounded-2xl border border-line/80 bg-surface overflow-hidden flex flex-col hover:border-brand/40 hover:shadow-sm transition-all">
