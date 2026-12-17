@@ -72,7 +72,7 @@ class BiPihpsService
      */
     public function syncIfStale(): ?array
     {
-        if (app()->runningUnitTests()) {
+        if (app()->runningUnitTests() || !config('services.pihps.auto_sync', true)) {
             return null;
         }
 
@@ -93,15 +93,17 @@ class BiPihpsService
             return null;
         }
 
-        Cache::put($cacheKey, true, now()->addMinutes(15));
+        $result = $this->syncFromBankIndonesia();
+        $ttlMinutes = ($result['ok'] ?? false) ? 30 : 120;
+        Cache::put($cacheKey, true, now()->addMinutes($ttlMinutes));
 
-        return $this->syncFromBankIndonesia();
+        return $result;
     }
 
     /**
-     * Ambil harga pangan terbaru langsung dari API resmi PIHPS Bank Indonesia (bi.go.id/hargapangan).
+     * Ambil daftar harga komoditas hasil panen terbaru dari situs resmi PIHPS Bank Indonesia tanpa menyimpan ke DB.
      */
-    public function syncFromBankIndonesia(): array
+    public function fetchFromBankIndonesia(): array
     {
         $endpoint = config('services.pihps.endpoint');
         $referer = config('services.pihps.referer');
@@ -132,7 +134,7 @@ class BiPihpsService
             if (!$response->successful()) {
                 return [
                     'ok' => false,
-                    'synced' => 0,
+                    'items' => [],
                     'message' => 'Situs PIHPS Bank Indonesia mengembalikan status HTTP ' . $response->status() . '.',
                 ];
             }
@@ -143,7 +145,7 @@ class BiPihpsService
             if (empty($rows) || !is_array($rows)) {
                 return [
                     'ok' => false,
-                    'synced' => 0,
+                    'items' => [],
                     'message' => 'Data harga PIHPS Bank Indonesia belum tersedia atau format berubah.',
                 ];
             }
@@ -156,9 +158,7 @@ class BiPihpsService
                 }
             }
 
-            $synced = 0;
-            $latestIsoDate = $endDate;
-
+            $items = [];
             foreach (self::COMMODITY_CATALOG as $biName => $meta) {
                 $biRow = $rowsByName[Str::lower($biName)] ?? null;
                 if (!$biRow) {
@@ -170,52 +170,122 @@ class BiPihpsService
                     continue;
                 }
 
-                $commodity = $this->findOrCreateCommodity($meta['name'], $meta['unit'], $meta['aliases']);
-                $latestIsoDate = $parsed['date'];
-
-                PriceReference::updateOrCreate(
-                    [
-                        'commodity_id' => $commodity->id,
-                        'recorded_at' => $parsed['date'],
-                        'source' => self::SOURCE_LABEL,
-                    ],
-                    [
-                        'price' => $parsed['price'],
-                        'market_location' => self::MARKET_LOCATION,
-                    ]
-                );
-
-                $synced++;
+                $items[] = [
+                    'name' => $meta['name'],
+                    'unit' => $meta['unit'],
+                    'aliases' => $meta['aliases'],
+                    'price' => $parsed['price'],
+                    'date' => $parsed['date'],
+                ];
             }
 
-            if ($synced === 0) {
+            if (empty($items)) {
                 return [
                     'ok' => false,
-                    'synced' => 0,
+                    'items' => [],
                     'message' => 'Tidak ada baris harga komoditas yang valid dari respon PIHPS Bank Indonesia.',
                 ];
             }
 
-            Cache::put('bi_pihps_last_sync', [
-                'synced_at' => now()->toIso8601String(),
-                'data_date' => $latestIsoDate,
-                'count' => $synced,
-            ], now()->addHours(6));
-
             return [
                 'ok' => true,
-                'synced' => $synced,
-                'date' => $latestIsoDate,
-                'source' => self::SOURCE_LABEL,
-                'message' => "Berhasil menyinkronkan {$synced} harga komoditas langsung dari situs resmi PIHPS Bank Indonesia (data per " . Carbon::parse($latestIsoDate)->format('d M Y') . ').',
+                'items' => $items,
             ];
         } catch (Throwable $e) {
             return [
                 'ok' => false,
-                'synced' => 0,
+                'items' => [],
                 'message' => 'Gagal terhubung ke situs PIHPS Bank Indonesia: ' . $e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Ambil harga pangan terbaru langsung dari API resmi PIHPS Bank Indonesia dan simpan ke DB lokal.
+     */
+    public function syncFromBankIndonesia(): array
+    {
+        $fetched = $this->fetchFromBankIndonesia();
+        if (!($fetched['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'synced' => 0,
+                'items' => [],
+                'message' => $fetched['message'] ?? 'Gagal mengambil data PIHPS Bank Indonesia.',
+            ];
+        }
+
+        return $this->applyPriceItems($fetched['items']);
+    }
+
+    /**
+     * Simpan daftar item harga PIHPS (dari sinkron lokal ataupun push laptop ke server) ke tabel price_references.
+     */
+    public function applyPriceItems(array $items): array
+    {
+        $synced = 0;
+        $latestIsoDate = now()->toDateString();
+
+        $catalogByName = [];
+        foreach (self::COMMODITY_CATALOG as $meta) {
+            $catalogByName[Str::lower($meta['name'])] = $meta;
+        }
+
+        foreach ($items as $item) {
+            $name = trim((string) ($item['name'] ?? ''));
+            $price = (int) round((float) ($item['price'] ?? 0));
+            $isoDate = (string) ($item['date'] ?? now()->toDateString());
+            if ($name === '' || $price <= 0) {
+                continue;
+            }
+
+            $meta = $catalogByName[Str::lower($name)] ?? null;
+            $unit = trim((string) ($item['unit'] ?? ($meta['unit'] ?? 'kg'))) ?: 'kg';
+            $aliases = !empty($item['aliases']) && is_array($item['aliases'])
+                ? $item['aliases']
+                : ($meta['aliases'] ?? [$name]);
+
+            $commodity = $this->findOrCreateCommodity($meta['name'] ?? $name, $unit, $aliases);
+            $latestIsoDate = $isoDate;
+
+            PriceReference::updateOrCreate(
+                [
+                    'commodity_id' => $commodity->id,
+                    'recorded_at' => $isoDate,
+                    'source' => self::SOURCE_LABEL,
+                ],
+                [
+                    'price' => $price,
+                    'market_location' => self::MARKET_LOCATION,
+                ]
+            );
+
+            $synced++;
+        }
+
+        if ($synced === 0) {
+            return [
+                'ok' => false,
+                'synced' => 0,
+                'items' => [],
+                'message' => 'Tidak ada data harga komoditas yang valid untuk disimpan.',
+            ];
+        }
+
+        Cache::put('bi_pihps_last_sync', [
+            'synced_at' => now()->toIso8601String(),
+            'data_date' => $latestIsoDate,
+            'count' => $synced,
+        ], now()->addHours(6));
+
+        return [
+            'ok' => true,
+            'synced' => $synced,
+            'date' => $latestIsoDate,
+            'source' => self::SOURCE_LABEL,
+            'items' => $items,
+            'message' => "Berhasil menyinkronkan {$synced} harga komoditas langsung dari situs resmi PIHPS Bank Indonesia (data per " . Carbon::parse($latestIsoDate)->format('d M Y') . ').',
+        ];
     }
 
     /**

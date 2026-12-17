@@ -2601,6 +2601,40 @@ class FarmBridgeController extends Controller
     }
 
     /**
+     * Terima push harga PIHPS dari mesin lokal (Indonesia) ke server produksi (mis. DOM Cloud)
+     */
+    public function pushBiPihps(Request $request, BiPihpsService $biPihpsService)
+    {
+        $expectedToken = (string) config('services.pihps.sync_token', '');
+        if ($expectedToken === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'PIHPS_SYNC_TOKEN belum dikonfigurasi di server.',
+            ], 503);
+        }
+
+        $providedToken = (string) ($request->header('X-Pihps-Token') ?: $request->bearerToken() ?: '');
+        if ($providedToken === '' || !hash_equals($expectedToken, $providedToken)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Token sinkronisasi PIHPS tidak valid.',
+            ], 401);
+        }
+
+        $validated = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.name' => 'required|string|max:100',
+            'items.*.unit' => 'nullable|string|max:30',
+            'items.*.price' => 'required|numeric|min:100',
+            'items.*.date' => 'required|date',
+        ]);
+
+        $result = $biPihpsService->applyPriceItems($validated['items']);
+
+        return response()->json($result, ($result['ok'] ?? false) ? 200 : 422);
+    }
+
+    /**
      * Admin: Aktifkan / Nonaktifkan barang di halaman Marketplace
      */
     public function toggleListingStatus(Request $request)

@@ -1935,4 +1935,82 @@ class CollectiveOrderWorkflowTest extends TestCase
         $page->assertSee('data:image/svg+xml;base64,', false);
         $page->assertSee('Nominal Rp58.200 terisi otomatis');
     }
+
+    public function test_pihps_push_api_endpoint_validates_token_and_updates_prices(): void
+    {
+        $isoDate = now()->toDateString();
+
+        // 1. Jika PIHPS_SYNC_TOKEN belum diatur di .env server -> tolak 503
+        config(['services.pihps.sync_token' => '']);
+        $this->postJson(route('api.pihps.push'), [
+            'items' => [
+                ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89000, 'date' => $isoDate],
+            ],
+        ])->assertStatus(503);
+
+        // 2. Token salah / kosong -> tolak 401
+        config(['services.pihps.sync_token' => 'secret-token-segaria']);
+        $this->withHeaders(['X-Pihps-Token' => 'token-salah'])
+            ->postJson(route('api.pihps.push'), [
+                'items' => [
+                    ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89000, 'date' => $isoDate],
+                ],
+            ])->assertStatus(401);
+
+        // 3. Token valid -> 200 OK & harga tersimpan ke PriceReference
+        $this->withHeaders(['X-Pihps-Token' => 'secret-token-segaria'])
+            ->postJson(route('api.pihps.push'), [
+                'items' => [
+                    ['name' => 'Cabai Merah Keriting', 'unit' => 'kg', 'price' => 89500, 'date' => $isoDate],
+                    ['name' => 'Bawang Merah Brebes', 'unit' => 'kg', 'price' => 43200, 'date' => $isoDate],
+                ],
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('synced', 2);
+
+        $cabai = Commodity::where('name', 'Cabai Merah Keriting')->firstOrFail();
+        $cabaiRef = PriceReference::where('commodity_id', $cabai->id)
+            ->where('source', 'PIHPS Bank Indonesia (bi.go.id)')
+            ->whereDate('recorded_at', $isoDate)
+            ->first();
+        $this->assertNotNull($cabaiRef);
+        $this->assertEquals(89500, (float) $cabaiRef->price);
+    }
+
+    public function test_pihps_sync_command_can_push_live_bi_prices_to_remote_server(): void
+    {
+        $syncDate = now()->format('d/m/Y');
+
+        Http::fake([
+            'www.bi.go.id/*' => Http::response([
+                'data' => [
+                    [
+                        'no' => 6,
+                        'name' => 'Cabai Merah Keriting ',
+                        'level' => 2,
+                        $syncDate => '91,450',
+                    ],
+                ],
+            ], 200),
+            'https://segaria.domcloud.dev/api/pihps/push' => Http::response([
+                'ok' => true,
+                'synced' => 1,
+                'message' => 'Berhasil menyinkronkan 1 harga komoditas.',
+            ], 200),
+        ]);
+
+        $this->artisan('pihps:sync', [
+            '--url' => 'https://segaria.domcloud.dev',
+            '--token' => 'secret-token-segaria',
+            '--remote-only' => true,
+        ])->assertExitCode(0);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://segaria.domcloud.dev/api/pihps/push'
+                && $request->header('X-Pihps-Token') === ['secret-token-segaria']
+                && $request->data()['items'][0]['name'] === 'Cabai Merah Keriting'
+                && $request->data()['items'][0]['price'] === 91450;
+        });
+    }
 }
