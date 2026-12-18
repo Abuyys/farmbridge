@@ -631,7 +631,7 @@
                                                 <div class="text-[11px] text-coral">Alasan: {{ $ordItem->cancellation_reason }}</div>
                                             @endif
                                         </div>
-                                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                                             @if($ordItem->order?->payment && $ordItem->order->payment->status === 'paid')
                                                 <a href="{{ route('farmbridge.payments.show', $ordItem->order->payment) }}" class="px-3 py-1.5 rounded-full text-xs font-bold bg-brand-soft text-brand">
                                                     {{ $ordItem->order->payment->payment_method_label }} · Bukti

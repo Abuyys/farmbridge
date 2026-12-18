@@ -411,7 +411,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
                         </svg>
                         <input type="text" name="q" value="{{ $filters['q'] ?? '' }}"
-                               placeholder="Cari cabai, bawang, kentang, atau daerah petani..."
+                               placeholder="Cari komoditas atau daerah..."
                                class="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-full bg-white text-ink border-0 text-xs placeholder:text-ink-muted shadow-xs focus:ring-2 focus:ring-emerald-200 transition-all">
                     </form>
                     <button type="button" @click="openFilterBar()"
@@ -1353,7 +1353,7 @@
                                 <div class="space-y-2">
                                     @foreach($rec->items as $mi)
                                         @php $hp = $mi->harvestPlan; $farmerUser = $hp?->farmer; $linkedProd = $hp?->productListing; @endphp
-                                        <div class="px-3.5 py-2.5 rounded-xl bg-ground flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <div class="px-3.5 py-2.5 rounded-xl bg-ground flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
                                             <div class="min-w-0">
                                                 <div class="font-bold text-ink truncate">
                                                     {{ $farmerUser?->farmerProfile?->farm_name ?: ($farmerUser?->name ?? 'Petani') }}
@@ -1365,14 +1365,14 @@
                                                     Panen {{ optional($hp?->estimated_harvest_date)->format('d M Y') }} · Dapat memasok <strong class="text-brand">{{ number_format($mi->matched_quantity, 0, ',', '.') }} {{ $unit }}</strong> ({{ number_format($mi->match_score, 0) }}%)
                                                 </div>
                                             </div>
-                                            <div class="flex items-center gap-2 shrink-0">
+                                            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
                                                 @if($linkedProd && $linkedProd->status === 'active' && (float) $linkedProd->available_quantity > 0)
-                                                    <button type="button" @click="openBuyProduct({{ $linkedProd->id }})" class="px-3 py-1 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">
+                                                    <button type="button" @click="openBuyProduct({{ $linkedProd->id }})" class="min-h-[34px] px-3 py-1 rounded-full bg-brand text-white font-bold text-[11px] cursor-pointer">
                                                         Beli Stok Siap
                                                     </button>
                                                 @endif
                                                 @if($farmerUser)
-                                                    <button type="button" @click="openChatWith({{ $farmerUser->id }})" class="px-3 py-1 rounded-full bg-surface border border-line hover:border-brand text-ink font-bold text-[11px] cursor-pointer">
+                                                    <button type="button" @click="openChatWith({{ $farmerUser->id }})" class="min-h-[34px] px-3 py-1 rounded-full bg-surface border border-line hover:border-brand text-ink font-bold text-[11px] cursor-pointer">
                                                         Chat Petani
                                                     </button>
                                                 @endif
@@ -1455,59 +1455,64 @@
                          x-transition:enter="transition ease-out duration-250"
                          x-transition:enter-start="opacity-0 translate-y-2"
                          x-transition:enter-end="opacity-100 translate-y-0"
-                         class="space-y-5">
+                         class="space-y-4 sm:space-y-5">
 
                     <!-- 3 Kartu Ringkasan Transaksi (Khusus di Halaman Riwayat) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-                            <span class="text-xs font-semibold text-ink-muted block">Escrow</span>
-                            <div class="font-display font-extrabold text-lg sm:text-xl text-ink tabular-nums mt-1.5">Rp {{ number_format($totalPayments, 0, ',', '.') }}</div>
-                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myPayments) ? $myPayments->count() : 0 }} transaksi</span>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+                        <div class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] min-w-0">
+                            <span class="text-[11px] sm:text-xs font-semibold text-ink-muted block">Escrow</span>
+                            <div class="font-display font-extrabold text-base sm:text-xl text-ink tabular-nums mt-1 truncate">Rp {{ number_format($totalPayments, 0, ',', '.') }}</div>
+                            <span class="text-[11px] text-ink-muted mt-0.5 block">{{ isset($myPayments) ? $myPayments->count() : 0 }} transaksi</span>
                         </div>
 
-                        <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-                            <span class="text-xs font-semibold text-ink-muted block">Refund</span>
-                            <div class="font-display font-extrabold text-lg sm:text-xl text-wallet tabular-nums mt-1.5">Rp {{ number_format($totalRefunds, 0, ',', '.') }}</div>
-                            <span class="text-[11px] text-ink-muted mt-1 block">{{ isset($myRefunds) ? $myRefunds->count() : 0 }} refund</span>
+                        <div class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] min-w-0">
+                            <span class="text-[11px] sm:text-xs font-semibold text-ink-muted block">Refund</span>
+                            <div class="font-display font-extrabold text-base sm:text-xl text-wallet tabular-nums mt-1 truncate">Rp {{ number_format($totalRefunds, 0, ',', '.') }}</div>
+                            <span class="text-[11px] text-ink-muted mt-0.5 block">{{ isset($myRefunds) ? $myRefunds->count() : 0 }} refund</span>
                         </div>
 
                         @if($shippedDirectItem && $shippedDirectOrder)
-                            <div class="bg-surface rounded-3xl border border-brand/40 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2">
+                            <div class="col-span-2 sm:col-span-1 bg-surface rounded-2xl sm:rounded-3xl border border-brand/40 p-3.5 sm:p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2 min-w-0">
                                 <div>
-                                    <span class="text-xs font-semibold text-brand block">Pesanan Dikirim</span>
+                                    <span class="text-[11px] sm:text-xs font-semibold text-brand block">Pesanan Dikirim</span>
                                     <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedDirectItem->productListing->title ?? 'Panen' }}</div>
                                 </div>
                                 <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                     @csrf<input type="hidden" name="order_item_id" value="{{ $shippedDirectItem->id }}"><input type="hidden" name="_tab" value="my_activity">
-                                    <button type="submit" :disabled="loading" class="w-full py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
+                                    <button type="submit" :disabled="loading" class="w-full min-h-[38px] py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
                                         <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                     </button>
                                 </form>
                             </div>
                         @elseif($shippedCollectiveItem && $shippedCollectiveDemand)
-                            <div class="bg-surface rounded-3xl border border-brand/40 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2">
+                            <div class="col-span-2 sm:col-span-1 bg-surface rounded-2xl sm:rounded-3xl border border-brand/40 p-3.5 sm:p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-2 min-w-0">
                                 <div>
-                                    <span class="text-xs font-semibold text-brand block">Kolektif Dikirim</span>
+                                    <span class="text-[11px] sm:text-xs font-semibold text-brand block">Kolektif Dikirim</span>
                                     <div class="text-xs font-bold text-ink truncate mt-1">{{ $shippedCollectiveDemand->commodity->name ?? 'Komoditas' }}</div>
                                 </div>
                                 <form action="{{ route('farmbridge.confirm-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                     @csrf<input type="hidden" name="item_id" value="{{ $shippedCollectiveItem->id }}">
-                                    <button type="submit" :disabled="loading" class="w-full py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
+                                    <button type="submit" :disabled="loading" class="w-full min-h-[38px] py-1.5 rounded-full bg-brand hover:bg-brand-hover text-white text-xs font-bold cursor-pointer disabled:opacity-60">
                                         <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                     </button>
                                 </form>
                             </div>
                         @else
-                            <div class="bg-surface rounded-3xl border border-line/80 p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-                                <span class="text-xs font-semibold text-ink-muted block">Pesanan</span>
-                                <div class="font-display font-extrabold text-lg sm:text-xl text-ink tabular-nums mt-1.5">{{ isset($myOrders) ? $myOrders->count() : 0 }}</div>
-                                <span class="text-[11px] text-ink-muted mt-1 block">{{ $packingDirectItem ? 'Pesanan dikemas' : 'Total pesanan' }}</span>
+                            <div class="col-span-2 sm:col-span-1 bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-5 shadow-[0_2px_10px_rgba(15,23,42,0.03)] flex sm:block items-center justify-between gap-2 min-w-0">
+                                <div>
+                                    <span class="text-[11px] sm:text-xs font-semibold text-ink-muted block">Pesanan</span>
+                                    <span class="text-[11px] text-ink-muted mt-0.5 block sm:hidden">{{ $packingDirectItem ? 'Pesanan dikemas' : 'Total pesanan' }}</span>
+                                </div>
+                                <div class="text-right sm:text-left">
+                                    <div class="font-display font-extrabold text-lg sm:text-xl text-ink tabular-nums sm:mt-1">{{ isset($myOrders) ? $myOrders->count() : 0 }}</div>
+                                    <span class="hidden sm:block text-[11px] text-ink-muted mt-0.5">{{ $packingDirectItem ? 'Pesanan dikemas' : 'Total pesanan' }}</span>
+                                </div>
                             </div>
                         @endif
                     </div>
 
-                    <div class="bg-surface rounded-3xl border border-line/80 p-5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-4">
-                        <h2 class="font-display font-extrabold text-lg text-ink">Pembelian Langsung</h2>
+                    <div class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3.5 sm:space-y-4">
+                        <h2 class="font-display font-extrabold text-base sm:text-lg text-ink">Pembelian Langsung</h2>
                         @if($myOrders->count() > 0)
                             <div class="space-y-3">
                                 @foreach($myOrders as $ord)
@@ -1516,41 +1521,46 @@
                                             $step = match($it->status) { 'packing' => 1, 'shipped' => 2, 'completed' => 4, default => 1 };
                                             $sellerId = $it->productListing?->farmer_id;
                                         @endphp
-                                        <div class="p-4 rounded-2xl bg-ground space-y-3 text-xs">
-                                            <div class="flex flex-wrap items-start justify-between gap-2">
-                                                <div class="space-y-1 min-w-0">
-                                                    <div class="flex flex-wrap items-center gap-2">
-                                                        <strong class="text-sm text-ink">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Produk' }}</strong>
+                                        <div class="p-3.5 sm:p-4 rounded-2xl bg-ground border border-line/50 space-y-3 text-xs overflow-hidden">
+                                            <div class="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                                                <div class="space-y-1 min-w-0 flex-1">
+                                                    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                                        <strong class="text-[13px] sm:text-sm text-ink leading-snug break-words">{{ $it->quantity }} {{ $it->productListing->commodity->unit ?? 'kg' }} {{ $it->productListing->title ?? 'Produk' }}</strong>
                                                         @if($it->status === 'pending')
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-soft text-amber">Menunggu Pembayaran</span>
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-soft text-amber shrink-0">Menunggu Pembayaran</span>
                                                         @elseif($it->status === 'cancelled')
-                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral">Dibatalkan</span>
+                                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-coral-soft text-coral shrink-0">Dibatalkan</span>
                                                         @endif
                                                     </div>
-                                                    <span class="text-ink-muted block">{{ $ord->order_code }} · Rp {{ number_format($it->subtotal, 0, ',', '.') }}@if($ord->payment) · {{ $ord->payment->payment_method_label }}@endif · {{ $ord->delivery_address }}</span>
+                                                    <div class="text-[11px] sm:text-xs text-ink-muted leading-relaxed break-words">
+                                                        <span class="font-mono text-ink font-semibold">{{ $ord->order_code }}</span>
+                                                        · <strong class="text-brand tabular-nums">Rp {{ number_format($it->subtotal, 0, ',', '.') }}</strong>@if($ord->payment) · {{ $ord->payment->payment_method_label }}@endif
+                                                        · {{ $ord->delivery_address }}
+                                                    </div>
                                                     @if($ord->delivery_notes)
-                                                        <span class="text-[11px] text-ink block bg-surface px-2.5 py-1 rounded-lg border border-line/70">
-                                                            <strong>Catatan Pengiriman:</strong> {{ $ord->delivery_notes }}
+                                                        <span class="text-[11px] text-ink block bg-surface px-2.5 py-1.5 rounded-lg border border-line/70 break-words">
+                                                            <strong>Catatan:</strong> {{ $ord->delivery_notes }}
                                                         </span>
                                                     @endif
                                                     @if($it->status === 'cancelled' && $it->cancellation_reason)
-                                                        <span class="text-[11px] text-coral block">Alasan: {{ $it->cancellation_reason }}</span>
+                                                        <span class="text-[11px] text-coral block break-words">Alasan: {{ $it->cancellation_reason }}</span>
                                                     @endif
                                                 </div>
-                                                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                                <div class="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end pt-1 md:pt-0">
                                                     @if($ord->payment && $ord->payment->status === 'pending' && $it->status === 'pending')
                                                         <a href="{{ route('farmbridge.payments.show', $ord->payment) }}"
-                                                           class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-brand text-white hover:bg-brand-hover">
+                                                           class="inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-brand text-white hover:bg-brand-hover transition-colors whitespace-nowrap">
                                                             Bayar Sekarang
                                                         </a>
                                                     @elseif($ord->payment && $ord->payment->requiresPaymentPage())
                                                         <a href="{{ route('farmbridge.payments.show', $ord->payment) }}"
-                                                           class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink">
+                                                           class="inline-flex items-center justify-center min-h-[36px] px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-surface border border-line hover:border-brand text-ink transition-colors whitespace-nowrap">
                                                             {{ $ord->payment->proof_image_path ? 'Lihat Bukti' : 'Kode Bayar' }}
                                                         </a>
                                                     @endif
                                                     @if($sellerId)
-                                                        <button type="button" @click="openChatWith({{ $sellerId }})" class="px-3 py-1.5 rounded-full text-xs font-bold bg-surface border border-line hover:border-brand text-ink cursor-pointer">
+                                                        <button type="button" @click="openChatWith({{ $sellerId }})"
+                                                                class="inline-flex items-center justify-center min-h-[36px] px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-surface border border-line hover:border-brand text-ink cursor-pointer transition-colors whitespace-nowrap">
                                                             Chat Penjual
                                                         </button>
                                                     @endif
@@ -1562,18 +1572,18 @@
                                                                     'title' => ($it->quantity . ' ' . ($it->productListing->commodity->unit ?? 'kg') . ' ' . ($it->productListing->title ?? 'Produk')),
                                                                     'subtotal' => (float) $it->subtotal,
                                                                 ]))"
-                                                                class="px-3.5 py-1.5 rounded-full text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer">
+                                                                class="inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold text-coral bg-coral-soft hover:bg-coral hover:text-white transition-colors cursor-pointer whitespace-nowrap">
                                                             Batalkan Pesanan
                                                         </button>
                                                     @elseif($it->status === 'shipped')
                                                         <form action="{{ route('farmbridge.confirm-order-receipt') }}" method="POST" x-data="{ loading: false }" @submit="loading = true">
                                                             @csrf<input type="hidden" name="order_item_id" value="{{ $it->id }}"><input type="hidden" name="_tab" value="my_activity">
-                                                            <button type="submit" :disabled="loading" class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-brand cursor-pointer disabled:opacity-60">
+                                                            <button type="submit" :disabled="loading" class="inline-flex items-center justify-center min-h-[36px] px-4 py-1.5 rounded-full text-[11px] sm:text-xs font-bold text-white bg-brand hover:bg-brand-hover cursor-pointer disabled:opacity-60 whitespace-nowrap">
                                                                 <span x-text="loading ? '...' : 'Sudah Diterima'"></span>
                                                             </button>
                                                         </form>
                                                     @elseif($it->status === 'completed')
-                                                        <span class="text-brand font-bold">Selesai</span>
+                                                        <span class="text-brand font-bold px-2 py-1">Selesai</span>
                                                     @endif
                                                 </div>
                                             </div>
@@ -1620,9 +1630,9 @@
                         @endif
                     </div>
 
-                    <div id="buyer-refund-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+                    <div id="buyer-refund-section" class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <h3 class="font-display font-bold text-base text-ink">Pembayaran &amp; Refund Otomatis</h3>
+                            <h3 class="font-display font-bold text-[15px] sm:text-base text-ink">Pembayaran &amp; Refund Otomatis</h3>
                             <span class="text-xs font-bold text-wallet tabular-nums">Refund: Rp {{ number_format($totalRefunds, 0, ',', '.') }}</span>
                         </div>
                         @foreach($myRefunds ?? [] as $ref)
@@ -1632,35 +1642,37 @@
                             </div>
                         @endforeach
                         @foreach($myPayments ?? [] as $pay)
-                            <div class="py-2.5 flex flex-wrap items-center justify-between text-xs border-t border-line/60 gap-2">
-                                <div class="min-w-0">
-                                    <span class="font-mono text-ink truncate">
+                            <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between text-xs border-t border-line/60 gap-2">
+                                <div class="min-w-0 space-y-0.5">
+                                    <div class="font-mono text-ink break-all sm:truncate text-[11px] sm:text-xs font-semibold">
                                         {{ $pay->payment_reference }}
-                                        <span class="font-sans text-ink-muted">· {{ $pay->payment_method_label }} ({{ strtoupper($pay->status) }})</span>
-                                    </span>
+                                    </div>
+                                    <div class="text-[11px] text-ink-muted">
+                                        {{ $pay->payment_method_label }} · <span class="font-bold {{ $pay->status === 'paid' ? 'text-brand' : 'text-amber' }}">{{ strtoupper($pay->status) }}</span>
+                                    </div>
                                     @if($pay->proof_note)
                                         <div class="text-[11px] text-ink-muted truncate">{{ $pay->proof_note }}</div>
                                     @endif
                                 </div>
-                                <div class="flex items-center gap-2 shrink-0">
+                                <div class="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto pt-0.5 sm:pt-0">
+                                    <strong class="text-sm sm:text-xs font-extrabold text-ink tabular-nums">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
                                     @if($pay->status === 'pending')
-                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="px-2.5 py-1 rounded-full bg-brand text-white text-[11px] font-bold">Bayar</a>
+                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="inline-flex items-center justify-center min-h-[34px] px-3.5 py-1 rounded-full bg-brand hover:bg-brand-hover text-white text-[11px] font-bold transition-colors">Bayar</a>
                                     @elseif($pay->proof_image_path)
-                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="px-2.5 py-1 rounded-full bg-brand-soft text-brand text-[11px] font-bold">Bukti Tersimpan</a>
+                                        <a href="{{ route('farmbridge.payments.show', $pay) }}" class="inline-flex items-center justify-center min-h-[34px] px-3 py-1 rounded-full bg-brand-soft text-brand text-[11px] font-bold">Bukti Tersimpan</a>
                                     @endif
-                                    <strong class="tabular-nums">Rp {{ number_format($pay->amount, 0, ',', '.') }}</strong>
                                 </div>
                             </div>
                         @endforeach
                     </div>
 
-                    <div id="buyer-agreements-section" class="bg-surface rounded-3xl border border-line/80 p-4 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
-                        <h3 class="font-display font-bold text-base text-ink">Kesepakatan</h3>
+                    <div id="buyer-agreements-section" class="bg-surface rounded-2xl sm:rounded-3xl border border-line/80 p-3.5 sm:p-6 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+                        <h3 class="font-display font-bold text-[15px] sm:text-base text-ink">Kesepakatan</h3>
                         @forelse($myAgreements ?? [] as $agr)
                             @php $cbi = $agr->collectiveBatchItem; $dem = $cbi?->collectiveBatch?->buyerDemand; @endphp
-                            <div class="py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-line/60">
+                            <div class="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-line/60">
                                 <span class="min-w-0">#AGR-{{ str_pad($agr->id, 4, '0', STR_PAD_LEFT) }} · {{ $dem?->commodity?->name ?? 'Komoditas' }} ({{ number_format($cbi?->accepted_quantity ?? 0, 0, ',', '.') }} {{ $dem?->commodity?->unit ?? 'kg' }})</span>
-                                <strong class="tabular-nums shrink-0">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
+                                <strong class="tabular-nums shrink-0 text-brand">Rp {{ number_format(($cbi?->accepted_quantity ?? 0) * ($cbi?->unit_price ?? 0), 0, ',', '.') }}</strong>
                             </div>
                         @empty
                             <p class="py-4 text-center text-xs text-ink-muted">Belum ada kesepakatan.</p>
