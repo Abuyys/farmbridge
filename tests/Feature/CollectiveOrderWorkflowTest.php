@@ -1845,4 +1845,103 @@ class CollectiveOrderWorkflowTest extends TestCase
         $this->assertEquals(39500, (float) $saved->price);
         $this->assertEquals('Admin SegaRia', $saved->source);
     }
+
+    public function test_farmer_contributing_to_collective_automatically_reduces_product_stock_and_restores_on_cancel(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+        $commodity = Commodity::create([
+            'name' => 'Komoditas Stok Kolektif Uji',
+            'slug' => 'komoditas-stok-kolektif-uji-' . uniqid(),
+            'unit' => 'kg',
+            'is_active' => true,
+        ]);
+
+        // Petani punya produk jualan dengan stok 100 kg
+        $listing = ProductListing::create([
+            'farmer_id' => $budi->id,
+            'commodity_id' => $commodity->id,
+            'title' => 'Produk Komoditas Kolektif Uji',
+            'price_per_unit' => 20000,
+            'initial_quantity' => 100,
+            'available_quantity' => 100,
+            'harvest_date' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // Pembeli buat permintaan kolektif 150 kg
+        $this->actingAs($buyer)->post(route('farmbridge.create-demand'), [
+            'commodity_id' => $commodity->id,
+            'required_quantity' => 150,
+            'needed_date' => now()->addDays(6)->toDateString(),
+            'delivery_location' => 'Gudang Bandung',
+        ])->assertSessionHas('success');
+
+        $demand = BuyerDemand::latest('id')->firstOrFail();
+
+        // Petani ikut pasok 40 kg -> stok produk otomatis turun 100 -> 60 kg
+        $this->actingAs($budi)->post(route('farmbridge.contribute'), [
+            'demand_id' => $demand->id,
+            'contributed_quantity' => 40,
+        ])->assertSessionHas('success');
+
+        $this->assertEquals(60, (float) $listing->fresh()->available_quantity);
+        $this->assertEquals('active', $listing->fresh()->status);
+
+        $item1 = CollectiveBatchItem::whereHas('collectiveBatch', fn ($q) => $q->where('buyer_demand_id', $demand->id))
+            ->latest('id')
+            ->firstOrFail();
+
+        // Jika pasokan dibatalkan sebelum dikirim -> stok produk kembali menjadi 100 kg
+        $this->actingAs($budi)->post(route('farmbridge.cancel-contribution'), [
+            'item_id' => $item1->id,
+        ])->assertSessionHas('success');
+
+        $this->assertEquals(100, (float) $listing->fresh()->available_quantity);
+
+        // Jika petani pasok habis seluruh stok 100 kg -> stok produk menjadi 0 & status 'sold_out'
+        $this->actingAs($budi)->post(route('farmbridge.contribute'), [
+            'demand_id' => $demand->id,
+            'contributed_quantity' => 100,
+        ])->assertSessionHas('success');
+
+        $this->assertEquals(0, (float) $listing->fresh()->available_quantity);
+        $this->assertEquals('sold_out', $listing->fresh()->status);
+    }
+
+    public function test_buyer_collective_modal_starts_at_10_with_stepper_controls(): void
+    {
+        $buyer = User::where('email', 'buyer@farmbridge.com')->firstOrFail();
+
+        $buyerPage = $this->actingAs($buyer)->get('/?tab=collective');
+        $buyerPage->assertStatus(200);
+        $buyerPage->assertSee('demandQty: 10,', false);
+        $buyerPage->assertDontSee('demandQty: 1000,', false);
+        $buyerPage->assertSee('Kurangi jumlah kolektif');
+        $buyerPage->assertSee('Tambah jumlah kolektif');
+    }
+
+    public function test_farmer_harvest_plan_ui_uses_simplified_statuses_indonesian_badges_and_early_harvest_button(): void
+    {
+        $budi = User::where('email', 'petani@farmbridge.com')->firstOrFail();
+
+        $this->actingAs($budi)->post(route('farmbridge.harvest-plans.store'), [
+            'commodity_name' => 'Tomat Ceri Rapi Uji',
+            'commodity_unit' => 'kg',
+            'estimated_quantity' => 85,
+            'estimated_harvest_date' => now()->addDays(6)->toDateString(),
+            'notes' => 'Siap dipanen lebih cepat jika diperlukan.',
+        ])->assertSessionHas('success');
+
+        $farmerView = $this->actingAs($budi)->get('/?tab=smart_matching');
+        $farmerView->assertStatus(200);
+        $farmerView->assertSee('Aktif (Siap Ditawarkan)');
+        $farmerView->assertSee('Draf (Disembunyikan)');
+        $farmerView->assertSee('Dibatalkan');
+        $farmerView->assertDontSee('DIPUBLIKASI');
+        $farmerView->assertSee('Perkiraan Total');
+        $farmerView->assertSee('Sisa Tersedia');
+        $farmerView->assertSee('Tanggal Panen');
+        $farmerView->assertSee('Panen Sekarang');
+    }
 }

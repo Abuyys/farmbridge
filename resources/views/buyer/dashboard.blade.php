@@ -2175,7 +2175,8 @@
     <div x-show="newDemandModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true"
          x-data="{
             demandCommodity: 'Cabai Merah Keriting',
-            demandQty: 1000,
+            demandUnit: 'kg',
+            demandQty: 10,
             demandLoc: @js($currentUser?->buyerProfile?->address ?? 'Gudang Sentral Dapur Sunda, Bandung'),
             priceMap: @js(collect($latestCommodityPrices ?? [])->mapWithKeys(fn($v) => [strtolower($v['name']) => $v['price']])),
             get marketPrice() { return this.priceMap[(this.demandCommodity || '').trim().toLowerCase()] ?? 15000; },
@@ -2208,12 +2209,40 @@
                         </div>
                         <div>
                             <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Satuan</label>
-                            <input type="text" name="commodity_unit" value="kg" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs">
+                            <input type="text" name="commodity_unit" x-model="demandUnit" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs">
                         </div>
                     </div>
-                    <div>
-                        <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Jumlah (<span x-text="demandCommodity"></span>)</label>
-                        <input type="number" name="required_quantity" x-model="demandQty" min="10" class="w-full px-3.5 py-2 rounded-xl border border-line text-xs" required>
+                    <div class="p-3.5 rounded-2xl bg-ground/70 border border-line/80 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <label class="block text-[11px] font-bold text-ink-muted uppercase">Jumlah (<span x-text="demandUnit || 'kg'"></span>)</label>
+                            <span class="text-[11px] text-ink-muted">Minimal 10 <span x-text="demandUnit || 'kg'"></span></span>
+                        </div>
+                        <div class="inline-flex items-center rounded-xl border border-line bg-surface overflow-hidden shrink-0 shadow-2xs">
+                            <button type="button"
+                                    @click="demandQty = Math.max(10, Number(demandQty || 10) - 1)"
+                                    :disabled="Number(demandQty || 10) <= 10"
+                                    aria-label="Kurangi jumlah kolektif"
+                                    class="w-10 h-10 bg-ground/60 border-r border-line text-ink flex items-center justify-center hover:bg-brand-soft hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14" />
+                                </svg>
+                            </button>
+                            <input type="number"
+                                   name="required_quantity"
+                                   x-model.number="demandQty"
+                                   @change="demandQty = Math.max(10, Math.floor(Number(demandQty || 10)))"
+                                   min="10"
+                                   class="no-spinner w-16 h-10 px-2 border-0 bg-surface text-center text-sm font-bold text-ink tabular-nums focus:ring-0 focus:outline-none"
+                                   required>
+                            <button type="button"
+                                    @click="demandQty = Math.max(10, Number(demandQty || 10)) + 1"
+                                    aria-label="Tambah jumlah kolektif"
+                                    class="w-10 h-10 bg-ground/60 border-l border-line text-ink flex items-center justify-center hover:bg-brand-soft hover:text-brand cursor-pointer transition-colors">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-7-7h14" />
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-ink-muted uppercase mb-1">Tanggal Dibutuhkan</label>

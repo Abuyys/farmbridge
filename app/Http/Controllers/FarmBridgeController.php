@@ -46,9 +46,28 @@ class FarmBridgeController extends Controller
         $newlyAutoCancelled = [];
         foreach ($expiredItems as $exp) {
             DB::transaction(function () use ($exp, &$newlyAutoCancelled) {
+                $exp->loadMissing(['harvestPlan', 'collectiveBatch.buyerDemand.commodity']);
                 $exp->status = 'auto_cancelled';
                 $exp->cancelled_at = now();
                 $exp->save();
+
+                $qty = (float) $exp->accepted_quantity;
+                $harvestPlan = $exp->harvestPlan;
+                if ($harvestPlan && $qty > 0) {
+                    $harvestPlan->available_quantity = (float) $harvestPlan->available_quantity + $qty;
+                    $harvestPlan->estimated_quantity = max((float) $harvestPlan->estimated_quantity, (float) $harvestPlan->available_quantity);
+                    $hasActiveAllocations = $harvestPlan->collectiveBatchItems()
+                        ->whereIn('status', ['accepted', 'packing', 'shipped', 'completed'])
+                        ->exists();
+                    $harvestPlan->status = $hasActiveAllocations ? 'partially_allocated' : 'published';
+                    $harvestPlan->save();
+
+                    $farmerUser = User::find($harvestPlan->farmer_id);
+                    $commodity = $exp->collectiveBatch?->buyerDemand?->commodity ?? $harvestPlan->commodity;
+                    if ($farmerUser && $commodity) {
+                        $this->syncFarmerProductStockForContribution($farmerUser, $commodity, $harvestPlan, $qty, false);
+                    }
+                }
 
                 $demand = $exp->collectiveBatch?->buyerDemand;
                 if ($demand) {
@@ -1180,6 +1199,11 @@ class FarmBridgeController extends Controller
             $harvestPlan->status = $harvestPlan->available_quantity <= 0 ? 'fully_allocated' : 'partially_allocated';
             $harvestPlan->save();
 
+            // Kurangi otomatis stok produk jualan petani (baik yang tertaut ke rencana panen maupun produk komoditas sejenis)
+            if ($demand->commodity) {
+                $this->syncFarmerProductStockForContribution($farmer, $demand->commodity, $harvestPlan, $qty, true);
+            }
+
             $batch = $demand->collectiveBatch;
             if (!$batch) {
                 $batch = CollectiveBatch::create([
@@ -1281,6 +1305,10 @@ class FarmBridgeController extends Controller
 
             $batch = $item->collectiveBatch;
             $demand = $batch?->buyerDemand;
+
+            if ($demand && $demand->commodity) {
+                $this->syncFarmerProductStockForContribution($farmer, $demand->commodity, $harvestPlan, $qty, false);
+            }
             if ($demand) {
                 $demand->fulfilled_quantity = max(0, (float) $demand->fulfilled_quantity - $qty);
                 if ($demand->deadline_at && $demand->deadline_at->isPast() && $demand->fulfilled_quantity < $demand->required_quantity) {
@@ -1319,6 +1347,99 @@ class FarmBridgeController extends Controller
         }
 
         return redirect()->back()->with('success', "Kontribusi pasokan sebesar {$result['qty']} berhasil dibatalkan dan kuota dikembalikan.");
+    }
+
+    /**
+     * Sinkronkan stok ProductListing milik petani saat ikut/batal kolektif.
+     * - Prioritaskan produk yang terhubung langsung dengan HarvestPlan (`harvest_plan_id`).
+     * - Jika tidak ada yang terhubung, kurangi/pulihkan stok produk aktif komoditas yang sama milik petani tersebut.
+     */
+    private function syncFarmerProductStockForContribution(
+        User $farmer,
+        Commodity $commodity,
+        HarvestPlan $harvestPlan,
+        float $qty,
+        bool $deduct = true
+    ): void {
+        if ($qty <= 0) {
+            return;
+        }
+
+        $linkedListing = ProductListing::where('harvest_plan_id', $harvestPlan->id)
+            ->where('farmer_id', $farmer->id)
+            ->lockForUpdate()
+            ->first();
+
+        if ($linkedListing) {
+            if ($deduct) {
+                $linkedListing->available_quantity = max(0, (float) $linkedListing->available_quantity - $qty);
+                if ($linkedListing->available_quantity <= 0 && $linkedListing->status === 'active') {
+                    $linkedListing->status = 'sold_out';
+                }
+            } else {
+                $linkedListing->available_quantity = (float) $linkedListing->available_quantity + $qty;
+                $linkedListing->initial_quantity = max((float) $linkedListing->initial_quantity, (float) $linkedListing->available_quantity);
+                if ($linkedListing->available_quantity > 0 && $linkedListing->status === 'sold_out') {
+                    $linkedListing->status = 'active';
+                }
+            }
+            $linkedListing->save();
+            return;
+        }
+
+        if ($deduct) {
+            $remaining = $qty;
+            $listings = ProductListing::where('farmer_id', $farmer->id)
+                ->where('commodity_id', $commodity->id)
+                ->whereNull('harvest_plan_id')
+                ->whereIn('status', ['active', 'draft'])
+                ->where('available_quantity', '>', 0)
+                ->orderByDesc('available_quantity')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($listings as $listing) {
+                if ($remaining <= 0) {
+                    break;
+                }
+                $avail = (float) $listing->available_quantity;
+                $take = min($remaining, $avail);
+                $listing->available_quantity = max(0, $avail - $take);
+                if ($listing->available_quantity <= 0 && $listing->status === 'active') {
+                    $listing->status = 'sold_out';
+                }
+                $listing->save();
+                $remaining -= $take;
+            }
+        } else {
+            $remaining = $qty;
+            $listings = ProductListing::where('farmer_id', $farmer->id)
+                ->where('commodity_id', $commodity->id)
+                ->whereNull('harvest_plan_id')
+                ->whereIn('status', ['active', 'sold_out', 'draft'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($listings as $listing) {
+                if ($remaining <= 0) {
+                    break;
+                }
+                $avail = (float) $listing->available_quantity;
+                $cap = (float) $listing->initial_quantity;
+                $room = max(0, $cap - $avail);
+                if ($room <= 0) {
+                    continue;
+                }
+                $giveBack = min($remaining, $room);
+                $listing->available_quantity = $avail + $giveBack;
+                if ($listing->available_quantity > 0 && $listing->status === 'sold_out') {
+                    $listing->status = 'active';
+                }
+                $listing->save();
+                $remaining -= $giveBack;
+            }
+        }
     }
 
     /**
@@ -2040,6 +2161,17 @@ class FarmBridgeController extends Controller
             }
         }
 
+        $resolvedStatus = $request->status;
+        if ($resolvedStatus === 'published') {
+            if ($plan->productListing()->withTrashed()->exists()) {
+                $resolvedStatus = 'harvested';
+            } elseif ((float) $request->available_quantity <= 0) {
+                $resolvedStatus = 'fully_allocated';
+            } elseif ($plan->collectiveBatchItems()->whereIn('status', ['accepted', 'packing', 'shipped', 'completed'])->exists()) {
+                $resolvedStatus = 'partially_allocated';
+            }
+        }
+
         $plan->update([
             'commodity_id' => $commodity->id,
             'estimated_quantity' => max((float) $request->estimated_quantity, (float) $request->available_quantity),
@@ -2048,7 +2180,7 @@ class FarmBridgeController extends Controller
             'estimated_harvest_date' => $request->estimated_harvest_date,
             'grade' => $request->filled('grade') ? $request->grade : null,
             'notes' => $request->notes,
-            'status' => $request->status,
+            'status' => $resolvedStatus,
         ]);
 
         // Sinkronkan ke ProductListing terkait bila sudah masuk Marketplace
